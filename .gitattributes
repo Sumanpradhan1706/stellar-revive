@@ -1,0 +1,9 @@
+# Keep text consistent with Prettier and let Git detect binary files.
+* text=auto eol=lf
+
+# Windows command scripts use CRLF in the working tree.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Preserve compiled contract bytes even if Git cannot detect the format.
+*.wasm binary !eol

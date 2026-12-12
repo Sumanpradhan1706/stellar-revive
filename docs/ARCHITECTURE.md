@@ -2,7 +2,9 @@
 
 The CLI depends on core and the Stellar adapter. Core depends only on Zod, YAML and Node filesystem APIs. The adapter depends on the official Stellar SDK. Core has no dependency on Commander or Stellar; neither library imports the CLI.
 
-`validate` → bounded file read → safe YAML document → strict Zod schema → typed Blueprint.
+Both `validate` and `plan` read a bounded YAML document through core. The strict schema, normalization and graph checks run together. Validation returns the blueprint and planning returns the ordered steps. The CLI formats either result. Neither path calls the adapter.
+
+Core exports `parseBlueprint` for text, `loadBlueprint` and `loadPlan` for files, and `createPlan` for a parsed object. Direct `blueprintSchema.safeParse` callers receive the same semantic checks. See [planner internals](RESOURCE_PLANNER.md).
 
 `doctor` → reject unsupported network → SDK getNetwork → compare Networks.TESTNET → SDK getHealth → report health.
 

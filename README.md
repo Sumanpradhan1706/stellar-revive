@@ -4,7 +4,7 @@
 
 StellarRevive is an Apache-2.0 project owned by Suman Pradhan. Its intended direction is declarative blockchain environment provisioning, deployment, testing and recovery, starting with Stellar and Soroban.
 
-SR-001 implements only a TypeScript foundation, YAML validation, and read-only Stellar Testnet diagnostics. Accounts in blueprints are configuration only. No keys, accounts, contracts or transactions are created. Dashboard, provisioning, recovery and local network support are planned, not implemented. Mainnet is prohibited.
+SR-002 validates and orders accounts, classic assets, trustlines and contract definitions offline. Only `doctor` contacts Testnet. Execution, local networks, recovery and a dashboard remain planned. Mainnet is prohibited.
 
 ## Setup
 
@@ -15,6 +15,8 @@ pnpm install --frozen-lockfile
 pnpm revive --help
 pnpm revive --version
 pnpm revive validate examples/minimal/revive.yaml
+pnpm revive plan examples/payment-demo/revive.yaml
+pnpm --silent revive plan examples/payment-demo/revive.yaml --json
 pnpm revive doctor --network testnet
 ```
 
@@ -44,6 +46,8 @@ pnpm revive --help
 ## Blueprint version 1
 
 See [the minimal example](examples/minimal/revive.yaml). Required fields are `version: 1`, `project`, `network: testnet`, and `accounts` (1–100 entries). Names are 1–63 lowercase letters/digits separated by single hyphens, beginning with a letter. Account names must be unique. Unknown fields, private-key fields, duplicate YAML keys, multiple documents, aliases and explicit tags are rejected. Files are limited to 64 KiB.
+
+See the [blueprint reference](docs/BLUEPRINT_REFERENCE.md) for optional collections and the [planner guide](docs/RESOURCE_PLANNER.md) for ordering, limits and machine output. After building, use `node apps/cli/dist/index.js plan examples/payment-demo/revive.yaml --json` to avoid package-manager banners.
 
 ## Read the code
 

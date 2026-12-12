@@ -1,3 +1,30 @@
+# SR-002 verification
+
+Windows, Node 24.15.0, pnpm 10.34.10, baseline bd85a19. Existing SR-001 results were reproduced with 50 passes. The first expanded run passed 104 tests. After adding direct schema coverage the final run passed 105 across five files, zero failures or skips. Lint, Prettier, strict type checking and builds passed. No installation or live Testnet calls were needed.
+
+```powershell
+node node_modules/pnpm/bin/pnpm.cjs --version
+node node_modules/pnpm/bin/pnpm.cjs lint
+node node_modules/pnpm/bin/pnpm.cjs format:check
+node node_modules/pnpm/bin/pnpm.cjs typecheck
+node node_modules/pnpm/bin/pnpm.cjs test
+node node_modules/pnpm/bin/pnpm.cjs build
+node node_modules/pnpm/bin/pnpm.cjs revive --help
+node node_modules/pnpm/bin/pnpm.cjs revive --version
+node node_modules/pnpm/bin/pnpm.cjs revive validate examples/minimal/revive.yaml
+node node_modules/pnpm/bin/pnpm.cjs revive validate examples/payment-demo/revive.yaml
+node node_modules/pnpm/bin/pnpm.cjs revive plan examples/minimal/revive.yaml
+node node_modules/pnpm/bin/pnpm.cjs revive plan examples/payment-demo/revive.yaml
+node node_modules/pnpm/bin/pnpm.cjs --silent revive plan examples/payment-demo/revive.yaml --json
+node apps/cli/dist/index.js plan examples/payment-demo/revive.yaml --json
+node --permission --allow-fs-read=* apps/cli/dist/index.js plan examples/payment-demo/revive.yaml --json
+git status --short
+git diff --stat
+git diff --check
+```
+
+Help listed plan and version remained 0.1.0. Minimal and payment plans contained two and six steps respectively. The silent pnpm command emitted JSON without a banner. Both direct invocations ran in the network-restricted sandbox. JSON.parse accepted their complete output with six steps. The CLI subprocess tests generated invalid references and cycles in temporary files and confirmed stderr, empty stdout and exit 1. No hosted CI or other OS was run.
+
 # SR-001 execution record
 
 Date: 2026-12-12 (Asia/Calcutta). Commands are grouped and deduplicated; checks were repeated after fixes. Commands ran from the workspace root in PowerShell. Edits used the patch tool and Prettier. No git init/add/commit/push was executed.

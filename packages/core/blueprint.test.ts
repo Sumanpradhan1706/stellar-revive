@@ -23,6 +23,9 @@ describe('blueprints', () => {
   it('returns typed valid configuration', () =>
     expect(parseBlueprint(valid)).toEqual({
       version: 1,
+      assets: [],
+      trustlines: [],
+      contracts: [],
       project: 'stellar-revive-demo',
       network: 'testnet',
       accounts: [{ name: 'admin' }, { name: 'developer' }],

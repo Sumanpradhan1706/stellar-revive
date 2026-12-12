@@ -1,0 +1,22 @@
+version: 1
+project: stellar-payment-demo
+network: testnet
+
+accounts:
+  - name: admin
+  - name: issuer
+  - name: customer
+
+assets:
+  - name: shopusd
+    code: SHOPUSD
+    issuer: issuer
+
+trustlines:
+  - account: customer
+    asset: shopusd
+
+contracts:
+  - name: payment
+    wasm: ./contracts/payment.wasm
+    deployer: admin

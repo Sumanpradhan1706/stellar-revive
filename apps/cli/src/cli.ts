@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { Command, CommanderError } from 'commander';
-import { loadBlueprint } from '@stellar-revive/core';
+import { loadBlueprint, loadPlan } from '@stellar-revive/core';
 import { checkTestnet, DoctorError } from '@stellar-revive/stellar-adapter';
 
 const metadata = JSON.parse(
@@ -18,7 +18,7 @@ export async function runCli(
   const program = new Command()
     .name('revive')
     .description(
-      'StellarRevive: validate blueprints and inspect Stellar Testnet.',
+      'StellarRevive: validate and plan blueprints offline and inspect Stellar Testnet.',
     )
     .version(metadata.version);
   program
@@ -34,6 +34,40 @@ export async function runCli(
       const blueprint = await loadBlueprint(file);
       io.out(
         `Valid blueprint: ${blueprint.project} (${blueprint.network}, ${blueprint.accounts.length} accounts configured).\n`,
+      );
+    });
+  program
+    .command('plan')
+    .description('Order desired resources offline without contacting Stellar.')
+    .argument('<file>', 'Blueprint file path')
+    .option('--json', 'Print a machine-readable plan')
+    .action(async (file: string, options: { json?: boolean }) => {
+      const plan = await loadPlan(file);
+      if (options.json) {
+        io.out(JSON.stringify(plan) + '\n');
+        return;
+      }
+      const lines = plan.steps.map(
+        (step, i) =>
+          String(i + 1).padStart(2, '0') +
+          '. ' +
+          step.id +
+          ' (requires ' +
+          (step.dependencies.join(', ') || 'none') +
+          ')',
+      );
+      io.out(
+        [
+          'StellarRevive — Resource Plan',
+          'Project: ' + plan.project,
+          'Network: ' + plan.network,
+          'Mode: ' + plan.mode,
+          'Resources: ' + plan.steps.length,
+          ...lines,
+          'Dependency validation successful.',
+          'No blockchain transactions submitted.',
+          '',
+        ].join('\n'),
       );
     });
   program

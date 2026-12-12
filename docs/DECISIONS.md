@@ -25,3 +25,12 @@ Package versions, engines and peer ranges were checked using `npm view`; install
 ## Verification outcome
 
 All local checks passed with 50 deterministic tests. Live Testnet identity and health were verified separately with network permission. Frozen-lockfile installation passed. Initial compiler errors were corrected using SDK types and a YAML visitor object guard; strictness was retained. Hosted CI and Linux/macOS execution remain unverified. No Git initialization, commit, publication or future functionality was authorized or performed.
+
+## SR-002
+
+- Extend version 1 because the new collections are optional. Empty arrays simplify consumers. The original object equality test now checks these defaults too.
+- Keep graph checks in core so direct schema users and both commands reject the same invalid references and cycles. A discriminated step union pairs each intent with its configuration. A classic asset only resolves a code and issuer.
+- Use adjacency lists and Kahn's algorithm with a minimum scan instead of a heap or graph dependency. At 400 vertices the quadratic bound is manageable. Use Kosaraju's passes to distinguish cyclic groups from blocked nodes. See [limits and cost](RESOURCE_PLANNER.md).
+- Normalize portable paths lexically. Filesystem checks require an execution context and would make planning depend on local artifacts.
+- Keep JSON free of volatile fields. A silent package runner or the built CLI avoids pnpm banners. Keep the project version at 0.1.0.
+- Git attributes use LF with automatic binary detection, explicit WASM protection and CRLF for Windows command files. Existing tracked files already had LF.

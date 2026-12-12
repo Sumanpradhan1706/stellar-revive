@@ -1,39 +1,17 @@
 import { open } from 'node:fs/promises';
 import { parseDocument, visit, isAlias } from 'yaml';
-import { z } from 'zod';
-
-export class BlueprintError extends Error {}
+import { BlueprintError } from './schema.js';
+import { prepareBlueprint } from './planner.js';
+export { BlueprintError, type Blueprint } from './schema.js';
+export {
+  blueprintSchema,
+  createPlan,
+  type Resource,
+  type ProvisioningPlan,
+} from './planner.js';
 export const MAX_BLUEPRINT_BYTES = 64 * 1024;
-const name = z
-  .string()
-  .min(1)
-  .max(63)
-  .regex(
-    /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/,
-    'Use lowercase letters, digits and single hyphens; start with a letter.',
-  );
-export const blueprintSchema = z
-  .strictObject({
-    version: z.literal(1),
-    project: name,
-    network: z.literal('testnet'),
-    accounts: z.array(z.strictObject({ name })).min(1).max(100),
-  })
-  .superRefine((value, context) => {
-    const seen = new Set<string>();
-    value.accounts.forEach((account, index) => {
-      if (seen.has(account.name))
-        context.addIssue({
-          code: 'custom',
-          path: ['accounts', index, 'name'],
-          message: 'Duplicate account name.',
-        });
-      seen.add(account.name);
-    });
-  });
-export type Blueprint = z.infer<typeof blueprintSchema>;
 
-export function parseBlueprint(source: string): Blueprint {
+function parseDocumentAndPlan(source: string) {
   if (Buffer.byteLength(source, 'utf8') > MAX_BLUEPRINT_BYTES)
     throw new BlueprintError('Blueprint exceeds the 64 KiB size limit.');
   let value: unknown;
@@ -60,36 +38,14 @@ export function parseBlueprint(source: string): Blueprint {
       'Invalid YAML: use one document, unique keys, and no aliases or explicit tags.',
     );
   }
-  const result = blueprintSchema.safeParse(value);
-  if (!result.success) {
-    const issues = result.error.issues.map((issue) => {
-      // Report only schema-controlled locations, never arbitrary input keys/values.
-      const path =
-        issue.path
-          .filter(
-            (part) =>
-              typeof part === 'number' ||
-              ['version', 'project', 'network', 'accounts', 'name'].includes(
-                String(part),
-              ),
-          )
-          .join('.') || 'blueprint';
-      const message =
-        issue.code === 'unrecognized_keys'
-          ? 'Unexpected properties are not allowed.'
-          : issue.path[0] === 'network'
-            ? 'Only testnet is supported; Mainnet is prohibited.'
-            : issue.path[0] === 'version'
-              ? 'Supported version is 1.'
-              : issue.message;
-      return `${path}: ${message}`;
-    });
-    throw new BlueprintError(`Invalid blueprint:\n${issues.join('\n')}`);
-  }
-  return result.data;
+  return prepareBlueprint(value);
 }
 
-export async function loadBlueprint(path: string): Promise<Blueprint> {
+export function parseBlueprint(source: string) {
+  return parseDocumentAndPlan(source).blueprint;
+}
+
+async function readAndPlan(path: string) {
   let source: string;
   try {
     const file = await open(path, 'r');
@@ -123,5 +79,11 @@ export async function loadBlueprint(path: string): Promise<Blueprint> {
         : `Cannot read blueprint file: ${path}`,
     );
   }
-  return parseBlueprint(source);
+  return parseDocumentAndPlan(source);
+}
+export async function loadBlueprint(path: string) {
+  return (await readAndPlan(path)).blueprint;
+}
+export async function loadPlan(path: string) {
+  return (await readAndPlan(path)).plan;
 }

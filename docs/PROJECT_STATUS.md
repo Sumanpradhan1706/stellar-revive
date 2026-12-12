@@ -1,8 +1,12 @@
 # Project status
 
-SR-001 is complete for owner review, verified on Windows with Node 24.15.0 on 2026-12-12 (Asia/Calcutta). No commits, publishing or deployments were performed. No Git repository existed and none was initialized.
+SR-002 is ready for owner review on Windows. Suman verified SR-001 and committed baseline bd85a19. SR-002 remains uncommitted on `feat/sr-002-resource-planner`.
 
 ## Completed and verified
+
+- SR-002 adds offline dependency validation and deterministic human and JSON plans for four resource types. Both examples passed. Direct JSON parsed successfully. All 105 tests passed (50 original and 55 new), with zero failures or skips. Lint, formatting, type checking and build passed.
+
+### Historical SR-001 verification
 
 - Three-package workspace, pinned pnpm 10.34.10, installation and frozen-lockfile reinstallation.
 - Strict blueprint validation, bounded file loading, typed output and Mainnet rejection.
@@ -15,7 +19,7 @@ SR-001 is complete for owner review, verified on Windows with Node 24.15.0 on 20
 
 ## Implemented but not verified
 
-- GitHub Actions is configured for Ubuntu, Windows and macOS, with frozen installation and all checks. No hosted workflow has run; this workspace has no Git remote.
+- GitHub Actions is configured for Ubuntu, Windows and macOS, with frozen installation and all checks. No hosted workflow has run; hosted results remain unknown.
 - Linux/macOS runtime behavior has not been locally verified.
 
 ## In progress
@@ -24,13 +28,10 @@ SR-001 is complete for owner review, verified on Windows with Node 24.15.0 on 20
 
 ## Planned
 
-- Resource planning, provisioning, local networks, recovery, Soroban support and dashboard. None is implemented in SR-001.
+- Provisioning, local networks, recovery, Soroban support and dashboard. Offline planning does not verify chain state or artifacts.
 
 ## Blocked
 
 - Global pnpm is blocked by Device Guard. Use the verified local runner: `node node_modules/pnpm/bin/pnpm.cjs <command>`.
-- Sandbox network access initially blocked npm queries and Testnet. Permission-enabled requests succeeded.
-- An offline reinstall across package-store contexts aborted without a TTY. Normal frozen-lockfile installation in the original installation context passed.
-- Lockfile is generated but uncommitted: owner approval is required for commits. Git diff is unavailable because this is not a Git repository.
 
 See [verification commands](VERIFICATION.md) for exact installation/check invocations and corrected intermediate failures.
