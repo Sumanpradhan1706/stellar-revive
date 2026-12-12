@@ -1,0 +1,14 @@
+node_modules/
+.tools/
+dist/
+coverage/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+.revive/
+.tmp/
+*.key
+*.pem
+*.secret
+.vscode/

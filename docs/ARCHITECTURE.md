@@ -1,0 +1,11 @@
+# Architecture
+
+The CLI depends on core and the Stellar adapter. Core depends only on Zod, YAML and Node filesystem APIs. The adapter depends on the official Stellar SDK. Core has no dependency on Commander or Stellar; neither library imports the CLI.
+
+`validate` → bounded file read → safe YAML document → strict Zod schema → typed Blueprint.
+
+`doctor` → reject unsupported network → SDK getNetwork → compare Networks.TESTNET → SDK getHealth → report health.
+
+Each package emits ESM JavaScript, declarations and source maps to its own ignored `dist` directory. TypeScript NodeNext matches native Node resolution; relative source imports use `.js`. Workspace exports refer to compiled output, avoiding source-only aliases that would fail at runtime. pnpm builds dependencies before consumers. Tests include actual compiled CLI subprocess behavior as well as injected RPC readers.
+
+The SDK bounds the underlying HTTP request; an application deadline also bounds mocked or stalled readers. Requests are sequential so an identity mismatch never proceeds to health. No retries are hidden. Error categories are unsupported network, connectivity, timeout, identity mismatch, and unhealthy node. Account configuration does not imply account creation.

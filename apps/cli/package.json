@@ -1,0 +1,18 @@
+{
+  "name": "@stellar-revive/cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "bin": {
+    "revive": "./dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@stellar-revive/core": "workspace:*",
+    "@stellar-revive/stellar-adapter": "workspace:*",
+    "commander": "15.1.0"
+  }
+}

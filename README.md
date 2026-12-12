@@ -1,0 +1,56 @@
+# StellarRevive
+
+**Reset the network, not your progress.**
+
+StellarRevive is an Apache-2.0 project owned by Suman Pradhan. Its intended direction is declarative blockchain environment provisioning, deployment, testing and recovery, starting with Stellar and Soroban.
+
+SR-001 implements only a TypeScript foundation, YAML validation, and read-only Stellar Testnet diagnostics. Accounts in blueprints are configuration only. No keys, accounts, contracts or transactions are created. Dashboard, provisioning, recovery and local network support are planned, not implemented. Mainnet is prohibited.
+
+## Setup
+
+Use Node.js 24 LTS and pnpm **10.34.10**. With pnpm available:
+
+```sh
+pnpm install --frozen-lockfile
+pnpm revive --help
+pnpm revive --version
+pnpm revive validate examples/minimal/revive.yaml
+pnpm revive doctor --network testnet
+```
+
+If pnpm is missing, install a workspace-local runner without changing global software:
+
+```sh
+npm install --prefix .tools --no-package-lock --no-save pnpm@10.34.10
+node .tools/node_modules/pnpm/bin/pnpm.cjs install --frozen-lockfile
+```
+
+Then replace `pnpm` in any command with `node node_modules/pnpm/bin/pnpm.cjs`. This also works in this Windows environment, where the global native pnpm executable is blocked by Device Guard. No system policy changes are needed. Node installation, if required, is an owner action: use the Node.js 24 LTS installer from <https://nodejs.org/en/download>.
+
+## Development
+
+```sh
+pnpm install
+pnpm lint
+pnpm format:check
+pnpm typecheck
+pnpm test
+pnpm build
+pnpm revive --help
+```
+
+`pnpm format` applies formatting. Build uses plain TypeScript in workspace dependency order. `revive` builds before running, so a fresh checkout needs no manual compilation step. Unit tests use controlled responses and do not contact Stellar. `doctor` is a separate real network operation; failures exit nonzero. Each RPC request has an 8-second timeout (up to two sequential requests).
+
+## Blueprint version 1
+
+See [the minimal example](examples/minimal/revive.yaml). Required fields are `version: 1`, `project`, `network: testnet`, and `accounts` (1–100 entries). Names are 1–63 lowercase letters/digits separated by single hyphens, beginning with a letter. Account names must be unique. Unknown fields, private-key fields, duplicate YAML keys, multiple documents, aliases and explicit tags are rejected. Files are limited to 64 KiB.
+
+## Read the code
+
+1. `packages/core/src/index.ts` turns YAML text into validated, typed configuration. This is the reusable rulebook; the CLI does not duplicate it.
+2. `packages/stellar-adapter/src/index.ts` asks the official Stellar SDK for network identity and node health. It rejects a different network before checking health.
+3. `apps/cli/src/cli.ts` connects command-line arguments to those two packages and converts errors into exit codes.
+4. `apps/cli/src/index.ts` is the executable entry point; package metadata supplies the version.
+5. The adjacent `*.test.ts` files show accepted inputs and failure behavior.
+
+See [project status](docs/PROJECT_STATUS.md), [architecture](docs/ARCHITECTURE.md), [decisions](docs/DECISIONS.md), [contributing](CONTRIBUTING.md), and [security](SECURITY.md). No release has been published.

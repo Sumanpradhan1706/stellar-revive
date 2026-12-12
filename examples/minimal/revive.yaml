@@ -1,0 +1,6 @@
+version: 1
+project: stellar-revive-demo
+network: testnet
+accounts:
+  - name: admin
+  - name: developer
