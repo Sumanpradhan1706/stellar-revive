@@ -1,4 +1,6 @@
 import { open } from 'node:fs/promises';
+export * from './bindings.js';
+export * from './inspection.js';
 import { parseDocument, visit, isAlias } from 'yaml';
 import { BlueprintError } from './schema.js';
 import { prepareBlueprint } from './planner.js';

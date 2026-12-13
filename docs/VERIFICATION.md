@@ -1,3 +1,36 @@
+# SR-003A verification
+
+Baseline 2641479 on feat/sr-003a-resource-inspection was clean. Local pnpm 10.34.10 ran 105 passing baseline tests and passed lint, formatting and type checking. The first expanded run had 157 passes and three CLI subprocess timeouts. After moving SDK loading to the commands that use it, all 160 tests in eight files passed in 4.16 seconds, zero failed or skipped, with unchanged timeouts. Final quality checks and build passed.
+
+```powershell
+node node_modules/pnpm/bin/pnpm.cjs --version
+node node_modules/pnpm/bin/pnpm.cjs lint
+node node_modules/pnpm/bin/pnpm.cjs format:check
+node node_modules/pnpm/bin/pnpm.cjs typecheck
+node node_modules/pnpm/bin/pnpm.cjs test
+node node_modules/pnpm/bin/pnpm.cjs build
+node node_modules/pnpm/bin/pnpm.cjs revive validate examples/minimal/revive.yaml
+node node_modules/pnpm/bin/pnpm.cjs revive plan examples/payment-demo/revive.yaml
+node apps/cli/dist/index.js plan examples/payment-demo/revive.yaml --json
+node apps/cli/dist/index.js inspect examples/payment-demo/revive.yaml --bindings examples/payment-demo/bindings.json
+node apps/cli/dist/index.js inspect examples/payment-demo/revive.yaml --bindings examples/payment-demo/bindings.json --json
+git status --short -uall
+git diff --stat
+git diff --check
+```
+
+The minimal file validated. Both JSON outputs parsed with JSON.parse in the restricted sandbox and contained six resources. Plan stayed offline, with a separate test verifying zero inspector calls. The empty bindings CLI returned exit 0, three unknown and three not-inspected. Account presence, absence, errors and exact balances were tested with controlled responses.
+
+## Separate live Testnet observation
+
+With network permission, the compiled adapter queried the public account from the [official account ledger key example](https://developers.stellar.org/docs/data/apis/rpc/api-reference/methods/getLedgerEntries).
+
+```powershell
+node --input-type=module -e "import {accountInspector} from './packages/stellar-adapter/dist/index.js'; console.log(await accountInspector.lookup('testnet',['GALAXYVOIDAOPZTDLHILAJQKCVVFMD4IKLXLSZV5YHO7VY74IWZILUTO']))"
+```
+
+The Testnet identity check passed and returned a matching account at ledger 6211797 with 100001000066 stroops. This observation can change. No live absence or funding-readiness claim is made. Hosted CI and other operating systems were not run.
+
 # SR-002 verification
 
 Windows, Node 24.15.0, pnpm 10.34.10, baseline bd85a19. Existing SR-001 results were reproduced with 50 passes. The first expanded run passed 104 tests. After adding direct schema coverage the final run passed 105 across five files, zero failures or skips. Lint, Prettier, strict type checking and builds passed. No installation or live Testnet calls were needed.

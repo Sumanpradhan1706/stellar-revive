@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { Command, CommanderError } from 'commander';
 import { loadBlueprint, loadPlan } from '@stellar-revive/core';
-import { checkTestnet, DoctorError } from '@stellar-revive/stellar-adapter';
+import type { checkTestnet } from '@stellar-revive/stellar-adapter';
+import type { AccountInspector } from '@stellar-revive/core';
+import { inspect } from './inspect.js';
 
 const metadata = JSON.parse(
   readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
@@ -13,8 +15,10 @@ export interface CliIO {
 export async function runCli(
   args: string[],
   io: CliIO,
-  doctor: typeof checkTestnet = checkTestnet,
+  doctor?: typeof checkTestnet,
+  inspector?: AccountInspector,
 ): Promise<number> {
+  let status = 0;
   const program = new Command()
     .name('revive')
     .description(
@@ -71,29 +75,53 @@ export async function runCli(
       );
     });
   program
+    .command('inspect')
+    .description(
+      'Compare public account bindings with Testnet in read-only mode.',
+    )
+    .argument('<file>', 'Blueprint file path')
+    .requiredOption('--bindings <path>', 'Public bindings JSON')
+    .option('--json', 'Print a machine-readable report')
+    .action(
+      async (file: string, options: { bindings: string; json?: boolean }) => {
+        const reader =
+          inspector ??
+          (await import('@stellar-revive/stellar-adapter')).accountInspector;
+        status = await inspect(file, options, io, reader);
+      },
+    );
+  program
     .command('doctor')
     .description(
       'Check read-only Testnet RPC connectivity, identity and health.',
     )
     .option('--network <network>', 'Supported network: testnet', 'testnet')
     .action(async (options: { network: string }) => {
+      const { DoctorError, checkTestnet } =
+        await import('@stellar-revive/stellar-adapter');
       if (options.network !== 'testnet')
         throw new DoctorError(
           'unsupported',
           'Only testnet is supported; Mainnet is prohibited.',
         );
-      const result = await doctor(options.network);
+      const result = await (doctor ?? checkTestnet)(options.network);
       io.out(
         `Testnet identity verified\nRPC: ${result.endpoint}\nProtocol: ${result.protocolVersion}\nHealth: ${JSON.stringify(result.health)}\n`,
       );
     });
   try {
     await program.parseAsync(args, { from: 'user' });
-    return 0;
+    return status;
   } catch (error) {
     if (error instanceof CommanderError) return error.exitCode;
+    const category =
+      program.args[0] === 'doctor' &&
+      error instanceof
+        (await import('@stellar-revive/stellar-adapter')).DoctorError
+        ? ' [' + error.code + ']'
+        : '';
     io.err(
-      `Error${error instanceof DoctorError ? ` [${error.code}]` : ''}: ${error instanceof Error ? error.message : 'Unexpected failure'}\n`,
+      `Error${category}: ${error instanceof Error ? error.message : 'Unexpected failure'}\n`,
     );
     return 1;
   }

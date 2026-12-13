@@ -34,3 +34,11 @@ All local checks passed with 50 deterministic tests. Live Testnet identity and h
 - Normalize portable paths lexically. Filesystem checks require an execution context and would make planning depend on local artifacts.
 - Keep JSON free of volatile fields. A silent package runner or the built CLI avoids pnpm banners. Keep the project version at 0.1.0.
 - Git attributes use LF with automatic binary detection, explicit WASM protection and CRLF for Windows command files. Existing tracked files already had LF.
+
+## SR-003A
+
+- Preserve blueprint v1 and keep previously known public addresses in a separate strict JSON document. Check decoded member names before using parsed values because JSON.parse silently keeps the last duplicate. A 16 KiB limit accommodates 100 compact mappings.
+- Send at most 100 keys in one read after checking Testnet identity. This stays below the [documented 200-key cap](https://developers.stellar.org/docs/data/apis/rpc/api-reference/methods/getLedgerEntries) and provides one observation ledger. Discard the batch on contradictory data.
+- Use built-in fetch for raw JSON-RPC with the shared HTTPS endpoint and 8-second timeout. SDK 17.5.0 normalizes omitted or null entries to an empty array and getAccountEntry masks failures. Require explicit entries to confirm absence. Keep SDK checksum, key construction, passphrase and XDR decoding. Preserve bigint balances as decimal stroop strings.
+- Empty bindings request zero lookups. Exit 0 allows unbound and deferred rows, 1 covers bad input or wrong network identity, and 2 signals incomplete RPC results. Keep recommendations advisory. No state store, credential handling or provisioning was added.
+- Load the adapter on demand to keep offline commands independent of SDK initialization. No dependency or workspace graph changes.

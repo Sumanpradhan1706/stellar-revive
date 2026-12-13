@@ -4,7 +4,7 @@
 
 StellarRevive is an Apache-2.0 project owned by Suman Pradhan. Its intended direction is declarative blockchain environment provisioning, deployment, testing and recovery, starting with Stellar and Soroban.
 
-SR-002 validates and orders accounts, classic assets, trustlines and contract definitions offline. Only `doctor` contacts Testnet. Execution, local networks, recovery and a dashboard remain planned. Mainnet is prohibited.
+StellarRevive validates and orders accounts, classic assets, trustlines and contract definitions offline. `inspect` compares known public accounts against Testnet and reports advisory recommendations. `doctor` checks Testnet connectivity. Execution, local networks, recovery and a dashboard remain planned. Mainnet is prohibited.
 
 ## Setup
 
@@ -42,6 +42,17 @@ pnpm revive --help
 ```
 
 `pnpm format` applies formatting. Build uses plain TypeScript in workspace dependency order. `revive` builds before running, so a fresh checkout needs no manual compilation step. Unit tests use controlled responses and do not contact Stellar. `doctor` is a separate real network operation; failures exit nonzero. Each RPC request has an 8-second timeout (up to two sequential requests).
+
+## Inspect public accounts
+
+After building, try the empty public bindings example.
+
+```sh
+node apps/cli/dist/index.js inspect examples/payment-demo/revive.yaml --bindings examples/payment-demo/bindings.json
+node apps/cli/dist/index.js inspect examples/payment-demo/revive.yaml --bindings examples/payment-demo/bindings.json --json
+```
+
+An empty map skips RPC and leaves account identities unknown. For live reads, supply an existing classic public address in a separate [bindings file](docs/RESOURCE_BINDINGS.md). See [inspection and exit codes](docs/RESOURCE_INSPECTION.md) and [reconciliation](docs/RECONCILIATION.md). No recommendation performs a write.
 
 ## Blueprint version 1
 

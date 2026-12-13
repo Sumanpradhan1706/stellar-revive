@@ -1,8 +1,10 @@
 # Project status
 
-SR-002 is ready for owner review on Windows. Suman verified SR-001 and committed baseline bd85a19. SR-002 remains uncommitted on `feat/sr-002-resource-planner`.
+SR-003A is ready for owner review on Windows at baseline 2641479. Changes remain uncommitted on `feat/sr-003a-resource-inspection`.
 
 ## Completed and verified
+
+- SR-003A public bindings, read-only classic account lookup, dependency-aware reconciliation and CLI reports passed local checks. All 160 tests passed, including the 105 baseline cases. A separate live Testnet adapter check found the documented example account at ledger 6211797. See [evidence](VERIFICATION.md).
 
 - SR-002 adds offline dependency validation and deterministic human and JSON plans for four resource types. Both examples passed. Direct JSON parsed successfully. All 105 tests passed (50 original and 55 new), with zero failures or skips. Lint, formatting, type checking and build passed.
 
@@ -19,6 +21,8 @@ SR-002 is ready for owner review on Windows. Suman verified SR-001 and committed
 
 ## Implemented but not verified
 
+- Confirmed absence and RPC failure handling were tested with controlled responses only. The live run used one public address through the adapter.
+
 - GitHub Actions is configured for Ubuntu, Windows and macOS, with frozen installation and all checks. No hosted workflow has run; hosted results remain unknown.
 - Linux/macOS runtime behavior has not been locally verified.
 
@@ -28,7 +32,7 @@ SR-002 is ready for owner review on Windows. Suman verified SR-001 and committed
 
 ## Planned
 
-- Provisioning, local networks, recovery, Soroban support and dashboard. Offline planning does not verify chain state or artifacts.
+- SR-003B test identity management and provisioning, local networks, recovery, Soroban support and dashboard. Offline planning does not verify chain state or artifacts.
 
 ## Blocked
 

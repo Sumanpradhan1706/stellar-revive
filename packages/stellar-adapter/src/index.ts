@@ -1,7 +1,8 @@
 import { Networks, rpc } from '@stellar/stellar-sdk';
 
-export const TESTNET_RPC_URL = 'https://soroban-testnet.stellar.org';
-export const REQUEST_TIMEOUT_MS = 8000;
+import { TESTNET_RPC_URL, REQUEST_TIMEOUT_MS } from './network.js';
+export { TESTNET_RPC_URL, REQUEST_TIMEOUT_MS };
+export { accountInspector, validClassicAddress } from './accounts.js';
 export class DoctorError extends Error {
   constructor(
     public readonly code:

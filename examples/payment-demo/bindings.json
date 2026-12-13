@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "project": "stellar-payment-demo",
+  "network": "testnet",
+  "accounts": {}
+}
