@@ -6,6 +6,8 @@ import { loadBlueprint, loadPlan } from '@stellar-revive/core';
 import type { checkTestnet } from '@stellar-revive/stellar-adapter';
 import type { AccountInspector } from '@stellar-revive/core';
 import { inspect } from './inspect.js';
+import { transactionCommands } from './transactions.js';
+import type { TransactionAdapter } from '@stellar-revive/core';
 
 const metadata = JSON.parse(
   readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
@@ -20,6 +22,7 @@ export async function runCli(
   doctor?: typeof checkTestnet,
   inspector?: AccountInspector,
   services?: ProvisionServices,
+  transactionSource?: TransactionAdapter['source'],
 ): Promise<number> {
   let status = 0;
   const program = new Command()
@@ -28,9 +31,15 @@ export async function runCli(
       'StellarRevive: validate and plan blueprints offline, inspect Testnet and provision one Testnet account.',
     )
     .version(metadata.version);
-  program
-    .exitOverride()
-    .configureOutput({ writeOut: io.out, writeErr: io.err });
+  program.exitOverride().configureOutput({
+    writeOut: io.out,
+    writeErr: ['prepare-transaction', 'verify-transaction'].includes(
+      args[0] ?? '',
+    )
+      ? () => io.err('Invalid transaction arguments. See command help.\n')
+      : io.err,
+  });
+  transactionCommands(program, io, transactionSource);
   program
     .command('validate')
     .description(

@@ -1,10 +1,12 @@
 # Project status
 
-SR-003B passed owner verification on Windows on December 14, 2026. The review baseline for `feat/sr-003b-account-provisioning` is SR-003A commit `385b93118edd72e62dc0d14241a5e0fcfdba70ed`.
+SR-004A started at `8c8d93d` on `feat/sr-004a-secure-transactions`. The owner confirmed SR-003B passed feature and pull request CI and merged through PR #1.
 
 ## Completed and verified
 
-- The owner independently passed lint, formatting, strict type checking, compilation of all three packages and 223 controlled tests in 11 files.
+- The owner [verified SR-004A on December 15, 2026](VERIFICATION.md#owner-verification-on-december-15-2026). Both new CLI commands passed verification, along with all 259 tests across 12 files and all 36 tests in the isolated transaction run.
+
+- For SR-003B, the owner independently passed lint, formatting, strict type checking, compilation of all three packages and 223 controlled tests in 11 files.
 - The [owner's live Testnet demonstration](VERIFICATION.md#owner-verification-on-december-14-2026) recorded one acknowledged request, then account presence at ledger 6242419 with 100000000000 stroops. A separate read-only inspection recommended `keep`. Both the repeat preview and repeat authorized execution reported `already-present` with zero requests.
 
 - SR-003A public bindings, read-only classic account lookup, dependency-aware reconciliation and CLI reports passed local checks. All 160 tests passed, including the 105 baseline cases. A separate live Testnet adapter check found the documented example account at ledger 6211797. See [evidence](VERIFICATION.md).
@@ -24,16 +26,17 @@ SR-003B passed owner verification on Windows on December 14, 2026. The review ba
 
 ## Implemented but not verified
 
-- Hosted GitHub Actions verification of SR-003B is pending for Ubuntu, Windows and macOS.
+- SR-004A hosted CI, live RPC interoperability and compatibility with an actual external signer remain unverified.
 - Linux/macOS runtime behavior has not been locally verified.
 
 ## In progress
 
-- SR-003B is awaiting the owner's pull request decision.
+- Independent static source review approved SR-004A for pull request creation within its controlled Testnet-only scope.
 
 ## Planned
 
-- Owner-approved signing integration for future test accounts, local networks, recovery, Soroban support and dashboard. Offline planning does not verify chain state or artifacts.
+- Live submission remains unverified and outside SR-004A. SR-004B requires separate approval for submission authorization, durable attempt records and source sequence coordination.
+- Local networks, recovery, Soroban support and a dashboard remain planned.
 
 ## Blocked
 

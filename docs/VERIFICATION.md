@@ -1,8 +1,40 @@
+# SR-004A controlled verification
+
+## Owner verification on December 15, 2026
+
+The owner independently verified `feat/sr-004a-secure-transactions` against baseline `8c8d93d`. ESLint, Prettier, strict TypeScript and all three workspace builds passed.
+
+| Owner-run Vitest suite     |  Passed |      Duration |
+| -------------------------- | ------: | ------------: |
+| Full workspace (12 files)  | 259/259 | 12.11 seconds |
+| Isolated transaction suite |   36/36 | 15.61 seconds |
+
+The owner verified both `prepare-transaction` and `verify-transaction` and confirmed that the CLI exposes no live transaction submission command. Git whitespace checks passed. Local reservations and transaction artifacts remained untracked. The reverse applicability check for the reviewed diff returned exit code 0 before this documentation update.
+
+The independent static source review approved pull request creation within SR-004A's controlled Testnet-only scope. Hosted CI, live RPC interoperability, compatibility with an actual external signer and live submission remain unverified.
+
+## December 15 security review
+
+The final workspace run passed 259 tests in 12 files with zero failures or skips in 13.23 seconds. Lint, formatting, strict TypeScript and all three builds passed. The focused suite passed 36 tests after seven new cases and extensions to existing fixtures. Coverage includes inherited fields, fabricated verification claims, expiry at dispatch, escaped duplicate properties, signature hints, account extension consistency, RPC zero values, duplicate replies, file collisions, hard links and a directory junction or symlink. The test workspace uses synthetic identities and disposable files. Live source reads and owner-controlled signer interoperability remain unverified.
+
+## Initial implementation
+
+Local lint, formatting, strict type checking and all three package builds passed. Prettier initially flagged the CLI registration file. Formatting it again resolved the check.
+
+Started from a clean `feat/sr-004a-secure-transactions` at `8c8d93d`. Baseline Vitest passed 223 tests in 11 files. The expanded local suite passed 252 tests across 12 files, including the 223 regressions. The 29 additions exercise exact amounts and sequences, controlled ledger evidence, signed body mutations, lifecycle deadlines, authorization and CLI files.
+
+```powershell
+node node_modules/pnpm/bin/pnpm.cjs build
+node node_modules/pnpm/bin/pnpm.cjs exec vitest run packages/stellar-adapter/transactions.test.ts
+```
+
+The compiled CLI test injects source evidence in a temporary workspace, parses preparation JSON, checks exclusive creation and verifies a synthetic signature through the built entry point. No live RPC, Friendbot request, external wallet or owner credentials were used for SR-004A.
+
 # SR-003B verification
 
 ## Owner verification on December 14, 2026
 
-**Controlled checks.** The owner independently ran ESLint, Prettier, strict TypeScript and the workspace build on Windows. All three packages compiled. Vitest passed 223 tests in 11 files with zero failures in 4.22 seconds. The separate finalization run passed the same 223 tests in 4.54 seconds, with no live funding requests. Hosted CI for SR-003B remains pending.
+**Controlled checks.** The owner independently ran ESLint, Prettier, strict TypeScript and the workspace build on Windows. All three packages compiled. Vitest passed 223 tests in 11 files with zero failures in 4.22 seconds. The separate finalization run passed the same 223 tests in 4.54 seconds, with no live funding requests. The owner subsequently confirmed both feature and pull request GitHub Actions workflows passed and PR #1 merged.
 
 **Live Testnet demonstration.** The owner supplied these observations for `stellar-payment-demo`, resource `account:admin`, public identity `[redacted]`. The disposable identity was managed outside StellarRevive. Windows Application Control blocked the Stellar CLI executable. The demonstration did not depend on it.
 

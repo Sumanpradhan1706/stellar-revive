@@ -1,4 +1,4 @@
-import { randomInt } from 'node:crypto';
+import { randomInt, createHash } from 'node:crypto';
 import { readResponse } from './response.js';
 import { Keypair, Networks, StrKey, xdr } from '@stellar/stellar-sdk';
 import { REQUEST_TIMEOUT_MS, TESTNET_RPC_URL } from './network.js';
@@ -28,7 +28,7 @@ function object(value: unknown): value is Record<string, unknown> {
 }
 // Keep raw envelopes: SDK 17.5 maps missing/null entries to [].
 async function request(
-  method: 'getNetwork' | 'getLedgerEntries',
+  method: 'getNetwork' | 'getLedgerEntries' | 'getLatestLedger',
   keys?: string[],
   deadline?: AbortSignal,
 ) {
@@ -57,7 +57,7 @@ async function request(
       response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>(), {
         signal,
       }),
-      512 * 1024,
+      method === 'getLatestLedger' ? 8 * 1024 * 1024 : 512 * 1024,
       true,
     );
     signal.throwIfAborted();
@@ -67,7 +67,16 @@ async function request(
     const fields =
       method === 'getNetwork'
         ? ['passphrase', 'protocolVersion', 'friendbotUrl']
-        : ['entries', 'latestLedger'];
+        : method === 'getLatestLedger'
+          ? [
+              'id',
+              'sequence',
+              'protocolVersion',
+              'closeTime',
+              'headerXdr',
+              'metadataXdr',
+            ]
+          : ['entries', 'latestLedger'];
     check(Object.keys(body.result).every((k) => fields.includes(k)));
     return body.result;
   } catch (error) {
@@ -83,10 +92,15 @@ async function request(
   }
 }
 
-async function lookup(
+async function readAccounts(
   network: string,
   addresses: string[],
   deadline?: AbortSignal,
+  capture?: (
+    entry: xdr.AccountEntry,
+    protocol: number,
+    modified: number,
+  ) => void,
 ) {
   if (
     network !== 'testnet' ||
@@ -154,6 +168,7 @@ async function lookup(
         data.value.accountId.toXdr('base64') ===
           target.accountId.toXdr('base64') && data.value.balance >= 0n,
       );
+      capture?.(data.value, Number(identity.protocolVersion), modified);
       results.set(target.address, {
         state: 'present',
         ledger,
@@ -172,4 +187,102 @@ async function lookup(
   }
   return results;
 }
-export const accountInspector = { valid: validClassicAddress, lookup };
+export const accountInspector = {
+  valid: validClassicAddress,
+  lookup(network: string, addresses: string[], deadline?: AbortSignal) {
+    return readAccounts(network, addresses, deadline);
+  },
+};
+
+export async function sourceEvidence(address: string) {
+  const deadline = AbortSignal.timeout(24000);
+  let account: xdr.AccountEntry | undefined;
+  let protocol: number | undefined;
+  let lastModified = 0;
+  const observed = (
+    await readAccounts(
+      'testnet',
+      [address],
+      deadline,
+      (entry, version, modified) => {
+        lastModified = modified;
+        account = entry;
+        protocol = version;
+      },
+    )
+  ).get(address);
+  if (!account || observed?.state !== 'present')
+    throw new Error('Source account presence unconfirmed.');
+  try {
+    const latest = await request('getLatestLedger', undefined, deadline);
+    check(
+      typeof latest.headerXdr === 'string' && latest.headerXdr.length <= 8192,
+    );
+    // Older RPC versions wrapped the header with its hash.
+    let header: xdr.LedgerHeader;
+    try {
+      header = xdr.LedgerHeader.fromXdr(latest.headerXdr, 'base64');
+      check(header.toXdr('base64') === latest.headerXdr);
+    } catch {
+      const history = xdr.LedgerHeaderHistoryEntry.fromXdr(
+        latest.headerXdr,
+        'base64',
+      );
+      check(
+        history.toXdr('base64') === latest.headerXdr &&
+          Buffer.from(history.hash.toBytes()).toString('hex') === latest.id,
+      );
+      header = history.header;
+    }
+    check(
+      createHash('sha256').update(header.toXdr()).digest('hex') === latest.id,
+    );
+    check(
+      header.ledgerSeq === observed.ledger &&
+        latest.sequence === observed.ledger &&
+        String(header.scpValue.closeTime) === latest.closeTime &&
+        header.ledgerVersion === latest.protocolVersion &&
+        protocol === header.ledgerVersion,
+    );
+    check(
+      account.signers.length === 0 &&
+        account.numSubEntries === 0 &&
+        account.seqNum >= 0n,
+    );
+    if (account.ext.type === 'v1') {
+      const { liabilities, ext } = account.ext.v1;
+      check(liabilities.buying === 0n && liabilities.selling === 0n);
+      if (ext.type === 'v2') {
+        const v = ext.v2;
+        check(
+          !v.numSponsored && !v.numSponsoring && !v.signerSponsoringIDs.length,
+        );
+        if (v.ext.type === 'v3')
+          check(
+            v.ext.v3.seqLedger <= lastModified &&
+              v.ext.v3.seqTime <= header.scpValue.closeTime,
+          );
+      }
+    }
+    const [masterWeight, low, medium] = account.thresholds.toBytes();
+    return {
+      ...observed,
+      address,
+      sequence: String(account.seqNum),
+      masterWeight,
+      low,
+      medium,
+      closeTime: Number(header.scpValue.closeTime),
+      baseFeeStroops: String(header.baseFee),
+      baseReserveStroops: String(header.baseReserve),
+      subentries: 0,
+      extraSigners: 0,
+      liabilities: '0',
+      sponsorship: false,
+    };
+  } catch {
+    throw new Error(
+      'Unsupported source configuration or inconsistent ledger header.',
+    );
+  }
+}
