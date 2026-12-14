@@ -16,7 +16,7 @@ The SDK bounds the underlying HTTP request; an application deadline also bounds 
 
 The CLI loads the offline plan, reads a bounded public bindings file and injects the adapter into core. Core validates mappings using an injected checksum predicate. With no mappings, it skips RPC entirely. Otherwise the adapter checks Testnet identity before one bounded ledger query and returns results keyed by public address. Core associates the evidence with logical IDs. Pure reconciliation follows the existing plan order and tracks unresolved direct dependencies. The CLI renders the report and maps failures to exit codes.
 
-The adapter and core share a structural TypeScript interface through the CLI. Neither package imports the other. Only doctor, inspect and provision-account load the adapter at runtime. See [inspection](RESOURCE_INSPECTION.md) and [reconciliation](RECONCILIATION.md).
+The adapter and core share a structural TypeScript interface through the CLI. Neither package imports the other. Doctor, inspection, provisioning and the transaction commands load the adapter at runtime. See [inspection](RESOURCE_INSPECTION.md) and [reconciliation](RECONCILIATION.md).
 
 ## Single-account provisioning
 
@@ -26,3 +26,11 @@ The adapter and core share a structural TypeScript interface through the CLI. Ne
 4. The adapter sends at most one Friendbot request per invocation. Core records the response separately from later read-only observations. A newer ledger can confirm presence without proving transaction attribution. The reservation remains in place. See [limits and recovery](ACCOUNT_PROVISIONING.md).
 
 Planning stays offline and inspection remains read-only. No workspace dependencies changed.
+
+## SR-004A transaction boundaries
+
+- `packages/core/src/transactions.ts` resolves names through the existing plan and bindings, checks evidence and reconstructs the preparation. `lifecycle.ts` verifies before the authorization gate and bounds the injected transport.
+- `packages/stellar-adapter/src/accounts.ts` reads account XDR and a same-ledger header. `transaction.ts` owns SDK construction, canonical round trips, Testnet hashing and Ed25519 verification. `lifecycle.ts` handles controlled RPC message validation.
+- `apps/cli/src/transactions.ts` implements the file-based signing provider, exclusive output and public summaries. `apps/cli/src/lifecycle.ts` binds the frozen SDK adapter and RPC parser once. Tests inject a raw exchange. No transaction sender is wired into the CLI.
+
+See [external signing](TRANSACTION_SIGNING.md) and [lifecycle states](TRANSACTION_LIFECYCLE.md).

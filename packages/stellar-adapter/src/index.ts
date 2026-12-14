@@ -100,3 +100,5 @@ export async function checkTestnet(
 }
 
 export { requestFunding } from './friendbot.js';
+export { transactionAdapter } from './transaction.js';
+export { lifecycleTransport, type RpcExchange } from './lifecycle.js';

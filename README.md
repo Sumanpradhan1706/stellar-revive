@@ -6,7 +6,9 @@ StellarRevive is an Apache-2.0 project owned by Suman Pradhan. Its intended dire
 
 StellarRevive validates and orders accounts, classic assets, trustlines and contract definitions offline. `inspect` compares known public accounts against Testnet and reports advisory recommendations. `doctor` checks Testnet connectivity. The [single-account command](docs/ACCOUNT_PROVISIONING.md) defaults to preview and requires explicit authorization for Testnet funding.
 
-On December 14, 2026, the owner [verified SR-003B on Stellar Testnet](docs/VERIFICATION.md#owner-verification-on-december-14-2026). One funding request was acknowledged. A later ledger showed the account present, and a second authorized execution sent zero additional requests. Hosted CI for SR-003B is pending. General execution, local networks, recovery and a dashboard remain planned. Mainnet is prohibited.
+On December 14, 2026, the owner [verified SR-003B on Stellar Testnet](docs/VERIFICATION.md#owner-verification-on-december-14-2026). One funding request was acknowledged. A later ledger showed the account present, and a second authorized execution sent zero additional requests. The owner confirmed both hosted checks passed and PR #1 merged. General execution, local networks, recovery and a dashboard remain planned. Mainnet is prohibited.
+
+SR-004A adds [unsigned Testnet CreateAccount preparation and offline signature verification](docs/TRANSACTION_SIGNING.md). Both commands support `--json`. The [transaction lifecycle](docs/TRANSACTION_LIFECYCLE.md) runs with injected transports in controlled tests. There is no transaction submission command.
 
 ## Setup
 

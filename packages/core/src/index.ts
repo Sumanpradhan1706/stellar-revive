@@ -95,3 +95,5 @@ export async function loadPlan(path: string) {
 }
 
 export * from './provision.js';
+export * from './transactions.js';
+export * from './lifecycle.js';
