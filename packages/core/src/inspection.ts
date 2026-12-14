@@ -60,15 +60,22 @@ export type Recommendation =
   | 'deferred'
   | 'blocked-dependency'
   | 'recommend-provision';
-export type AccountResult =
-  | { state: 'present'; ledger: number; balanceStroops: string }
-  | { state: 'absent'; ledger: number }
-  | { state: 'unknown'; reason: z.infer<typeof failure> };
+export const accountEvidence = z.discriminatedUnion('state', [
+  z.strictObject({
+    state: z.literal('present'),
+    ledger,
+    balanceStroops: balance,
+  }),
+  z.strictObject({ state: z.literal('absent'), ledger }),
+  z.strictObject({ state: z.literal('unknown'), reason: failure }),
+]);
+export type AccountResult = z.infer<typeof accountEvidence>;
 export interface AccountInspector {
   valid: ValidateAddress;
   lookup: (
     network: string,
     addresses: string[],
+    signal?: AbortSignal,
   ) => Promise<ReadonlyMap<string, AccountResult>>;
 }
 

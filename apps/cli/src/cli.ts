@@ -1,3 +1,5 @@
+import type { ProvisionOptions } from './provision.js';
+import type { ProvisionServices } from '@stellar-revive/core';
 import { readFileSync } from 'node:fs';
 import { Command, CommanderError } from 'commander';
 import { loadBlueprint, loadPlan } from '@stellar-revive/core';
@@ -17,12 +19,13 @@ export async function runCli(
   io: CliIO,
   doctor?: typeof checkTestnet,
   inspector?: AccountInspector,
+  services?: ProvisionServices,
 ): Promise<number> {
   let status = 0;
   const program = new Command()
     .name('revive')
     .description(
-      'StellarRevive: validate and plan blueprints offline and inspect Stellar Testnet.',
+      'StellarRevive: validate and plan blueprints offline, inspect Testnet and provision one Testnet account.',
     )
     .version(metadata.version);
   program
@@ -90,6 +93,32 @@ export async function runCli(
         status = await inspect(file, options, io, reader);
       },
     );
+  function single(value: string, previous?: string) {
+    if (previous !== undefined)
+      throw new Error('Specify each selection option only once.');
+    return value;
+  }
+  program
+    .command('provision-account')
+    .description(
+      'Preview one Testnet account or explicitly request Friendbot funding.',
+    )
+    .argument('<file>', 'Blueprint file path')
+    .requiredOption('--bindings <path>', 'Public bindings JSON', single)
+    .requiredOption(
+      '--account <name>',
+      'One declared logical account name',
+      single,
+    )
+    .option(
+      '--confirm-testnet-funding',
+      'Authorize one Testnet funding request for this account',
+    )
+    .option('--json', 'Print a machine-readable report')
+    .action(async (file: string, options: ProvisionOptions) => {
+      const { provision } = await import('./provision.js');
+      status = await provision(file, options, io, services);
+    });
   program
     .command('doctor')
     .description(

@@ -4,7 +4,9 @@
 
 StellarRevive is an Apache-2.0 project owned by Suman Pradhan. Its intended direction is declarative blockchain environment provisioning, deployment, testing and recovery, starting with Stellar and Soroban.
 
-StellarRevive validates and orders accounts, classic assets, trustlines and contract definitions offline. `inspect` compares known public accounts against Testnet and reports advisory recommendations. `doctor` checks Testnet connectivity. Execution, local networks, recovery and a dashboard remain planned. Mainnet is prohibited.
+StellarRevive validates and orders accounts, classic assets, trustlines and contract definitions offline. `inspect` compares known public accounts against Testnet and reports advisory recommendations. `doctor` checks Testnet connectivity. The [single-account command](docs/ACCOUNT_PROVISIONING.md) defaults to preview and requires explicit authorization for Testnet funding.
+
+On December 14, 2026, the owner [verified SR-003B on Stellar Testnet](docs/VERIFICATION.md#owner-verification-on-december-14-2026). One funding request was acknowledged. A later ledger showed the account present, and a second authorized execution sent zero additional requests. Hosted CI for SR-003B is pending. General execution, local networks, recovery and a dashboard remain planned. Mainnet is prohibited.
 
 ## Setup
 
@@ -53,6 +55,16 @@ node apps/cli/dist/index.js inspect examples/payment-demo/revive.yaml --bindings
 ```
 
 An empty map skips RPC and leaves account identities unknown. For live reads, supply an existing classic public address in a separate [bindings file](docs/RESOURCE_BINDINGS.md). See [inspection and exit codes](docs/RESOURCE_INSPECTION.md) and [reconciliation](docs/RECONCILIATION.md). No recommendation performs a write.
+
+## Preview one account
+
+After building, try this safe example. Its empty bindings produce `blocked-unbound` and exit 2 without RPC or funding.
+
+```sh
+node apps/cli/dist/index.js provision-account examples/payment-demo/revive.yaml --bindings examples/payment-demo/bindings.json --account admin --json
+```
+
+Only the explicit `--confirm-testnet-funding` option enables a request. Use a disposable owner-controlled Testnet identity. Read the [owner procedure and recovery steps](docs/ACCOUNT_PROVISIONING.md) before execution. Keep the same working directory and preserve its ignored `.revive/` records.
 
 ## Blueprint version 1
 

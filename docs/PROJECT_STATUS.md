@@ -1,8 +1,11 @@
 # Project status
 
-SR-003A is ready for owner review on Windows at baseline 2641479. Changes remain uncommitted on `feat/sr-003a-resource-inspection`.
+SR-003B passed owner verification on Windows on December 14, 2026. The review baseline for `feat/sr-003b-account-provisioning` is SR-003A commit `385b93118edd72e62dc0d14241a5e0fcfdba70ed`.
 
 ## Completed and verified
+
+- The owner independently passed lint, formatting, strict type checking, compilation of all three packages and 223 controlled tests in 11 files.
+- The [owner's live Testnet demonstration](VERIFICATION.md#owner-verification-on-december-14-2026) recorded one acknowledged request, then account presence at ledger 6242419 with 100000000000 stroops. A separate read-only inspection recommended `keep`. Both the repeat preview and repeat authorized execution reported `already-present` with zero requests.
 
 - SR-003A public bindings, read-only classic account lookup, dependency-aware reconciliation and CLI reports passed local checks. All 160 tests passed, including the 105 baseline cases. A separate live Testnet adapter check found the documented example account at ledger 6211797. See [evidence](VERIFICATION.md).
 
@@ -21,18 +24,16 @@ SR-003A is ready for owner review on Windows at baseline 2641479. Changes remain
 
 ## Implemented but not verified
 
-- Confirmed absence and RPC failure handling were tested with controlled responses only. The live run used one public address through the adapter.
-
-- GitHub Actions is configured for Ubuntu, Windows and macOS, with frozen installation and all checks. No hosted workflow has run; hosted results remain unknown.
+- Hosted GitHub Actions verification of SR-003B is pending for Ubuntu, Windows and macOS.
 - Linux/macOS runtime behavior has not been locally verified.
 
 ## In progress
 
-- None. Awaiting Suman's review; no further scope has started.
+- SR-003B is awaiting the owner's pull request decision.
 
 ## Planned
 
-- SR-003B test identity management and provisioning, local networks, recovery, Soroban support and dashboard. Offline planning does not verify chain state or artifacts.
+- Owner-approved signing integration for future test accounts, local networks, recovery, Soroban support and dashboard. Offline planning does not verify chain state or artifacts.
 
 ## Blocked
 
