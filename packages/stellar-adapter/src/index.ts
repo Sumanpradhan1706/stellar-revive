@@ -98,3 +98,5 @@ export async function checkTestnet(
     );
   }
 }
+
+export { requestFunding } from './friendbot.js';

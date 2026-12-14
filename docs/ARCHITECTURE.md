@@ -1,6 +1,6 @@
 # Architecture
 
-The CLI depends on core and the Stellar adapter. Core depends only on Zod, YAML and Node filesystem APIs. The adapter depends on the official Stellar SDK. Core has no dependency on Commander or Stellar; neither library imports the CLI.
+The CLI depends on core and the Stellar adapter. Core uses Zod, YAML and Node built-ins. The adapter uses the official Stellar SDK and Node networking APIs. Neither library imports the CLI.
 
 Both `validate` and `plan` read a bounded YAML document through core. The strict schema, normalization and graph checks run together. Validation returns the blueprint and planning returns the ordered steps. The CLI formats either result. Neither path calls the adapter.
 
@@ -16,4 +16,13 @@ The SDK bounds the underlying HTTP request; an application deadline also bounds 
 
 The CLI loads the offline plan, reads a bounded public bindings file and injects the adapter into core. Core validates mappings using an injected checksum predicate. With no mappings, it skips RPC entirely. Otherwise the adapter checks Testnet identity before one bounded ledger query and returns results keyed by public address. Core associates the evidence with logical IDs. Pure reconciliation follows the existing plan order and tracks unresolved direct dependencies. The CLI renders the report and maps failures to exit codes.
 
-The adapter and core share a structural TypeScript interface through the CLI. Neither package imports the other. Only doctor and inspect load the adapter at runtime. See [inspection](RESOURCE_INSPECTION.md) and [reconciliation](RECONCILIATION.md).
+The adapter and core share a structural TypeScript interface through the CLI. Neither package imports the other. Only doctor, inspect and provision-account load the adapter at runtime. See [inspection](RESOURCE_INSPECTION.md) and [reconciliation](RECONCILIATION.md).
+
+## Single-account provisioning
+
+1. CLI loads the existing plan and bounded bindings. Commander supplies an invocation-only confirmation boolean. The CLI injects the inspector, funding adapter and local attempt store.
+2. Core `provisionAccount` validates bindings and reads fresh evidence for the selected account. A present account returns immediately, before checking the reservation. Unknown state blocks funding. For confirmed absence, preview checks reservation availability without writing.
+3. Authorized execution after confirmed absence exclusively creates and syncs a local reservation through `localAttempts`. Core rechecks Testnet identity and absence, rejects stale evidence and verifies that the reservation is intact before requesting funding.
+4. The adapter sends at most one Friendbot request per invocation. Core records the response separately from later read-only observations. A newer ledger can confirm presence without proving transaction attribution. The reservation remains in place. See [limits and recovery](ACCOUNT_PROVISIONING.md).
+
+Planning stays offline and inspection remains read-only. No workspace dependencies changed.

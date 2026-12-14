@@ -7,7 +7,7 @@ import {
 } from '@stellar-revive/core';
 import type { CliIO } from './cli.js';
 
-async function readBindings(path: string) {
+export async function readBindings(path: string) {
   try {
     const file = await open(path, 'r');
     try {

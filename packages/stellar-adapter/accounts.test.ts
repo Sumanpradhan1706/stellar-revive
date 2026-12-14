@@ -33,12 +33,18 @@ function entry(address: string, balance = 9007199254740993n) {
     xdr: xdr.LedgerEntryData.account(account).toXdr('base64'),
   };
 }
-const response = (result: unknown) =>
-  Response.json({ jsonrpc: '2.0', id: 1, result });
+const response = (result: unknown) => (_url: unknown, options?: RequestInit) =>
+  Promise.resolve(
+    Response.json({
+      jsonrpc: '2.0',
+      id: JSON.parse(String(options?.body)).id,
+      result,
+    }),
+  );
 function mock(passphrase: string = Networks.TESTNET) {
   const send = vi
     .fn<typeof fetch>()
-    .mockResolvedValueOnce(response({ passphrase, protocolVersion: 30 }));
+    .mockImplementationOnce(response({ passphrase, protocolVersion: 30 }));
   vi.stubGlobal('fetch', send);
   return send;
 }
@@ -47,7 +53,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 it('verifies the network then matches unordered keys and preserves exact stroops', async () => {
-  const send = mock().mockResolvedValueOnce(
+  const send = mock().mockImplementationOnce(
     response({ entries: [entry(b)], latestLedger: 12 }),
   );
   const result = await inspector.lookup('testnet', [a, b]);
@@ -70,7 +76,7 @@ it('verifies the network then matches unordered keys and preserves exact stroops
   ]);
 });
 it('accepts explicit empty entries as confirmed absence', async () => {
-  mock().mockResolvedValueOnce(response({ entries: [], latestLedger: 9 }));
+  mock().mockImplementationOnce(response({ entries: [], latestLedger: 9 }));
   expect((await inspector.lookup('testnet', [a])).get(a)).toEqual({
     state: 'absent',
     ledger: 9,
@@ -88,14 +94,14 @@ it.each([
   { entries: [entry(a)], latestLedger: 8 },
   { entries: [], latestLedger: 0 },
 ])('never infers absence from invalid batch %#', async (data) => {
-  mock().mockResolvedValueOnce(response({ latestLedger: 12, ...data }));
+  mock().mockImplementationOnce(response({ latestLedger: 12, ...data }));
   expect((await inspector.lookup('testnet', [a])).get(a)).toEqual({
     state: 'unknown',
     reason: 'invalid-rpc-response',
   });
 });
 it('discards even matching results if another entry is corrupt', async () => {
-  mock().mockResolvedValueOnce(
+  mock().mockImplementationOnce(
     response({
       entries: [entry(a), { ...entry(b), xdr: 'bad' }],
       latestLedger: 12,
@@ -133,10 +139,10 @@ it.each(['S', 'M', 'C', 'g'])('rejects non-classic prefix %s', (prefix) =>
 it('redacts transport errors and RPC errors', async () => {
   for (const send of [
     () => Promise.reject(new Error('sensitive')),
-    () =>
+    (_url: unknown, options?: RequestInit) =>
       Promise.resolve(
         Response.json({
-          id: 1,
+          id: JSON.parse(String(options?.body)).id,
           jsonrpc: '2.0',
           error: { message: 'sensitive' },
         }),
@@ -161,4 +167,61 @@ it('bounds both requests and handles a timed out ledger read', async () => {
     [REQUEST_TIMEOUT_MS],
     [REQUEST_TIMEOUT_MS],
   ]);
+});
+
+it.each([
+  'rounded-ledger',
+  'rounded-id',
+  'wrong-id',
+  'duplicate',
+  'error',
+  'mixed',
+  'partial',
+  'oversize',
+] as const)('rejects ambiguous ledger response %s', async (kind) => {
+  mock().mockImplementationOnce(async (_url, options) => {
+    const { id } = JSON.parse(String(options?.body));
+    const data = {
+      jsonrpc: '2.0',
+      id: kind === 'wrong-id' ? id + 1 : id,
+      result: {
+        entries: [],
+        latestLedger: 10,
+        ...(kind === 'mixed' ? { error: true } : {}),
+      },
+      ...(kind === 'error' ? { error: null } : {}),
+    };
+    let raw = JSON.stringify(data);
+    if (kind === 'rounded-ledger')
+      raw = raw.replace(
+        '"latestLedger":10',
+        '"latestLedger":10.00000000000000001',
+      );
+    if (kind === 'rounded-id')
+      raw = raw.replace('"id":' + id, '"id":' + id + '.00000000000000001');
+    if (kind === 'duplicate')
+      raw = raw.replace('"entries"', '"entr\\u0069es":null,"entries"');
+    if (kind === 'oversize') raw += ' '.repeat(524288);
+    return new Response(raw, { status: kind === 'partial' ? 206 : 200 });
+  });
+  expect((await inspector.lookup('testnet', [a])).get(a)?.state).toBe(
+    'unknown',
+  );
+});
+
+it('stops consuming a stalled RPC body after headers', async () => {
+  const clock = new AbortController();
+  const cancel = vi.fn();
+  const stream = new ReadableStream<Uint8Array>({
+    pull() {
+      setImmediate(() => clock.abort());
+      return new Promise<void>(() => {});
+    },
+    cancel,
+  });
+  const send = mock().mockResolvedValueOnce(new Response(stream));
+  const results = await inspector.lookup('testnet', [a], clock.signal);
+  expect(results.get(a)).toEqual({ state: 'unknown', reason: 'rpc-timeout' });
+  expect(cancel).toHaveBeenCalledTimes(1);
+  expect(send).toHaveBeenCalledTimes(2);
 });

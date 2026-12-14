@@ -1,6 +1,6 @@
 import { z } from 'zod';
 export class BlueprintError extends Error {}
-const name = z
+export const name = z
   .string()
   .max(63)
   .regex(

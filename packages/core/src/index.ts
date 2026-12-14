@@ -1,5 +1,9 @@
 import { open } from 'node:fs/promises';
-export * from './bindings.js';
+export {
+  parseBindings,
+  MAX_BINDINGS_BYTES,
+  type ValidateAddress,
+} from './bindings.js';
 export * from './inspection.js';
 import { parseDocument, visit, isAlias } from 'yaml';
 import { BlueprintError } from './schema.js';
@@ -89,3 +93,5 @@ export async function loadBlueprint(path: string) {
 export async function loadPlan(path: string) {
   return (await readAndPlan(path)).plan;
 }
+
+export * from './provision.js';

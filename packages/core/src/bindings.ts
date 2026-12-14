@@ -6,7 +6,7 @@ export type ValidateAddress = (address: string) => boolean;
 
 // JSON.parse verifies grammar, but collapses duplicate members. Walk the original
 // tokens too, comparing decoded key names within each object (including escapes).
-function uniqueJson(source: string): unknown {
+export function uniqueJson(source: string): unknown {
   const value: unknown = JSON.parse(source);
   const scopes: Set<string>[] = [];
   for (const [token] of source.matchAll(/"(?:[^"\\]|\\.)*"\s*:?|[{}]/g)) {

@@ -1,3 +1,5 @@
+import { randomInt } from 'node:crypto';
+import { readResponse } from './response.js';
 import { Keypair, Networks, StrKey, xdr } from '@stellar/stellar-sdk';
 import { REQUEST_TIMEOUT_MS, TESTNET_RPC_URL } from './network.js';
 
@@ -28,8 +30,11 @@ function object(value: unknown): value is Record<string, unknown> {
 async function request(
   method: 'getNetwork' | 'getLedgerEntries',
   keys?: string[],
+  deadline?: AbortSignal,
 ) {
-  const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  const id = randomInt(1, 2147483647);
+  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  const signal = deadline ? AbortSignal.any([timeout, deadline]) : timeout;
   try {
     const response = await fetch(TESTNET_RPC_URL, {
       method: 'POST',
@@ -38,16 +43,32 @@ async function request(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         jsonrpc: '2.0',
-        id: 1,
+        id,
         method,
         params: keys ? { keys } : {},
       }),
     });
-    if (!response.ok) throw new FailureError('rpc-unavailable');
-    const body: unknown = await response.json();
-    check(object(body) && body.jsonrpc === '2.0' && body.id === 1);
+    if (response.status !== 200) {
+      await response.body?.cancel();
+      throw new FailureError('rpc-unavailable');
+    }
+    check(response.body);
+    const body: unknown = await readResponse(
+      response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>(), {
+        signal,
+      }),
+      512 * 1024,
+      true,
+    );
+    signal.throwIfAborted();
+    check(object(body) && body.jsonrpc === '2.0' && body.id === id);
     if ('error' in body) throw new FailureError('rpc-unavailable');
-    check(object(body.result));
+    check(Object.keys(body).length === 3 && object(body.result));
+    const fields =
+      method === 'getNetwork'
+        ? ['passphrase', 'protocolVersion', 'friendbotUrl']
+        : ['entries', 'latestLedger'];
+    check(Object.keys(body.result).every((k) => fields.includes(k)));
     return body.result;
   } catch (error) {
     if (
@@ -62,7 +83,11 @@ async function request(
   }
 }
 
-async function lookup(network: string, addresses: string[]) {
+async function lookup(
+  network: string,
+  addresses: string[],
+  deadline?: AbortSignal,
+) {
   if (
     network !== 'testnet' ||
     addresses.length > 100 ||
@@ -73,7 +98,7 @@ async function lookup(network: string, addresses: string[]) {
   const results = new Map<string, Outcome>();
   if (!addresses.length) return results;
   try {
-    const identity = await request('getNetwork');
+    const identity = await request('getNetwork', undefined, deadline);
     check(
       typeof identity.passphrase === 'string' && identity.passphrase.length > 0,
     );
@@ -81,7 +106,11 @@ async function lookup(network: string, addresses: string[]) {
       throw new FailureError('network-identity-mismatch');
     check(
       /^[1-9][0-9]*$/.test(String(identity.protocolVersion)) &&
-        ['number', 'string'].includes(typeof identity.protocolVersion),
+        ['number', 'string'].includes(typeof identity.protocolVersion) &&
+        Number(identity.protocolVersion) <= 4294967295 &&
+        (!('friendbotUrl' in identity) ||
+          identity.friendbotUrl === 'https://friendbot.stellar.org' ||
+          identity.friendbotUrl === 'https://friendbot.stellar.org/'),
     );
     const requested = new Map(
       addresses.map((address) => {
@@ -95,6 +124,7 @@ async function lookup(network: string, addresses: string[]) {
     const { entries, latestLedger: ledger } = await request(
       'getLedgerEntries',
       [...requested.keys()],
+      deadline,
     );
     check(
       typeof ledger === 'number' &&
