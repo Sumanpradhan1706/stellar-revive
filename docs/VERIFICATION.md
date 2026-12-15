@@ -1,3 +1,50 @@
+# SR-004C consolidated verification
+
+## Controlled results
+
+All 352 tests in 15 files passed in 51.13 seconds, with zero failed or skipped. This includes 307 merged tests, 16 inspection tests and 29 additional ChangeTrust tests. ESLint, Prettier, strict TypeScript and all three package builds passed. Node CLI 0.1.0 printed root and nine command help pages. Both checked-in examples validated and produced deterministic JSON plans (2 and 6 resources). The empty public map yielded three unknown accounts and three uninspected resources with matching repeated JSON. The unbound funding preview exited 2 and missing ChangeTrust limit exited 1. The controlled CLI exercises exits 0–3 and the shared tests cover confirmed failure exit 4.
+
+Checkpoint A passed 323 tests in 45.13 seconds. Checkpoint B passed 331 tests in 45.65 seconds. Intermediate checks caught an unused test alias, an overly narrow synthetic RPC fixture type and a TypeScript narrowing problem combining line and account observations. Those were corrected. A concurrent formatting check encountered temporary test files. The sequential rerun passed without changing exclusions.
+
+Inspection passed 50/50 in 4.59 seconds across three files. Preparation and ChangeTrust passed 65/65 in 16.98 seconds across two files. Guarded execution and reconciliation passed 77/77 in 42.07 seconds across two files. These groups overlap because the 29 ChangeTrust tests run in both transaction selections.
+
+```powershell
+node node_modules/pnpm/bin/pnpm.cjs lint
+node node_modules/pnpm/bin/pnpm.cjs format:check
+node node_modules/pnpm/bin/pnpm.cjs typecheck
+node node_modules/pnpm/bin/pnpm.cjs test
+node node_modules/pnpm/bin/pnpm.cjs build
+node node_modules/pnpm/bin/pnpm.cjs exec vitest run packages/stellar-adapter/trustlines.test.ts packages/core/inspection.test.ts apps/cli/inspect.test.ts
+node node_modules/pnpm/bin/pnpm.cjs exec vitest run packages/stellar-adapter/transactions.test.ts packages/stellar-adapter/change-trust.test.ts
+node node_modules/pnpm/bin/pnpm.cjs exec vitest run packages/stellar-adapter/creation.test.ts packages/stellar-adapter/change-trust.test.ts
+```
+
+The new tests use synthetic keys, SDK XDR, injected transports, temporary state roots and independent Node processes. The compiled CLI fixtures disable fetch and the HTTPS requester. Tests cover both asset widths, altered signatures and bodies, exact limits, incremental reserve, issuer policy, one-claim contention, interruption before and during a simulated exchange, bounded polling, restart, expired artifacts, attribution and contradictory line observations.
+
+A separate agent reviewed source and followed up on corrections. Author review also checked the installed SDK and the [RPC wire format](https://github.com/stellar/go-stellar-sdk/blob/main/protocols/rpc/get_ledger_entries.go). Corrections cover unexpected entry fields, optional sponsorship XDR, issuer sequence consistency, stale logical IDs, freshness after journal scans and incompatible post-confirmation observations. This review carries no external audit certification.
+
+No live Stellar operation was performed for this milestone. Live trustline reads, external ChangeTrust signing, guarded live submission and hosted SR-004C checks remain unverified. PR #3 baseline results and the prior owner-observed block are separate evidence.
+
+# SR-004C-1
+
+## Hosted baseline
+
+The public GitHub Actions API reported all three CI runs completed successfully on attempt 1. Each run passed `checks (ubuntu-latest)`, `checks (windows-latest)` and `checks (macos-latest)`. These results cover the merged baseline only.
+
+| Event            | Commit                                     | Run                                                                                        | Passed |
+| ---------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------ | ------ |
+| Feature push     | `a4857ce097c65ecd4d9922b35228055682cced8e` | [49549171953](https://github.com/Sumanpradhan1706/stellar-revive/actions/runs/49549171953) | 3/3    |
+| PR #3            | `a4857ce097c65ecd4d9922b35228055682cced8e` | [49549629193](https://github.com/Sumanpradhan1706/stellar-revive/actions/runs/49549629193) | 3/3    |
+| Merged main push | `2b60d80c974d7e70bf0c9f50799e8548ff6618a6` | [49552346121](https://github.com/Sumanpradhan1706/stellar-revive/actions/runs/49552346121) | 3/3    |
+
+## Local controlled inspection
+
+The clean main checkout at `2b60d80` was the starting point for `feat/sr-004c-1-asset-trustline-inspection`. Node 24.15.0, local pnpm 10.34.10 and Stellar SDK 17.5.0 were used. Strict type checking and all three builds passed. Vitest passed 323 tests across 14 files in 39.41 seconds, including the 307 baseline tests. All 16 focused cases in `packages/stellar-adapter/trustlines.test.ts` passed. A test fixture initially inferred only the v0 extension variant and was corrected to accept the SDK's TrustLineEntryExt union.
+
+Tests use synthetic public addresses and SDK-generated ledger XDR with a mocked fetch boundary. They exercise both code representations, case, distinct issuers, invalid bindings, exact amounts and liabilities, flags, skips, orphaned lines, malformed batches, height conflicts, identity checks, timeouts, batch limits and deterministic CLI reports. Only getNetwork and getLedgerEntries are allowed in these fixtures.
+
+The compiled CLI reported 0.1.0. Root and all nine command help checks passed. The payment blueprint validated and planned six resources. Human and JSON inspection with the checked-in empty bindings returned three unknown accounts and three uninspected resources without RPC. No live trustline interoperability or hosted SR-004C-1 result is claimed. No transaction or reservation action was taken.
+
 # SR-004B and R1 finalization for PR #3
 
 **Owner-verified live Testnet observations.** Connectivity, account inspection, preparation, external signing, cryptographic signature verification and preview succeeded. Owner-authorized issuer execution stopped before dispatch with zero requests. The durable v1 block remains in effect. Its cause is unknown. A ledger transition remains a hypothesis. The customer was created outside StellarRevive's guarded workflow.
@@ -6,7 +53,7 @@
 
 The new case publishes the first reservation and throws before returning its snapshot. No dispatch occurs. A fresh journal instance sees the same reserved head, reconciliation exits 3 and another project using the same source is blocked. [Publication failure](TRANSACTION_ATTEMPTS.md#lost-reservation-acknowledgement) cannot establish that no record exists.
 
-**Pending or deferred.** Successful guarded live submission remains unverified. Hosted CI for SR-004B and R1 is pending. R2 closure remains design-only, deferred and unverified. No historical record was changed.
+**Pending or deferred.** Successful guarded live submission remains unverified. Hosted CI was pending at finalization and subsequently passed as recorded above. R2 closure remains design-only, deferred and unverified. No historical record was changed.
 
 # SR-004B-R1 verification
 
@@ -20,7 +67,7 @@ The 294 earlier cases and 12 additions passed together in 13 files (306 passed, 
 
 Coverage includes a validated one-ledger split followed by complete reacquisition and one simulated dispatch after uncertainty, a shared deadline and read budget, regression and linkage failures, changed account policy, expiry, forged error messages, v1 compatibility, v2 restart diagnostics, failed diagnostic persistence and a lost uncertainty publication acknowledgement. The first new success fixture incorrectly placed confirmation at the observation ledger. The verifier rejected it and the corrected fixture uses a later ledger. Lint excludes private runtime directories, including ignored helper scripts, which have their own offline checks.
 
-No live transaction, authorization renewal, reservation closure or journal migration was performed for R1. Hosted CI and real guarded submission remain unverified.
+No live transaction, authorization renewal, reservation closure or journal migration was performed for R1. At the R1 review, hosted CI and real guarded submission were unverified.
 
 # SR-004B controlled verification
 

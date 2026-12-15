@@ -255,11 +255,16 @@ export function lifecycleTransport(exchange: RpcExchange) {
       check(
         result.results.length === 1 &&
           op?.type === 'opInner' &&
-          op.tr.type === 'createAccount',
+          tx.operations.length === 1 &&
+          tx.operations[0]?.sourceAccount === null &&
+          op.tr.type === tx.operations[0].body.type &&
+          (op.tr.type === 'createAccount' || op.tr.type === 'changeTrust'),
       );
       check(
         (result.type === 'txSuccess') === (status === 'SUCCESS') &&
-          (op.tr.createAccountResult.type === 'createAccountSuccess') ===
+          (op.tr.type === 'createAccount'
+            ? op.tr.createAccountResult.type === 'createAccountSuccess'
+            : op.tr.changeTrustResult.type === 'changeTrustSuccess') ===
             (status === 'SUCCESS'),
       );
       return {

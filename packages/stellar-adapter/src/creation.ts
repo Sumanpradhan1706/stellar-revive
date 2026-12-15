@@ -23,6 +23,7 @@ interface Permit {
   submit: boolean;
 }
 interface Reservation {
+  intent: Prepared['intent'];
   observedLedger: number;
   closeTime: number;
   hash: string;
@@ -195,12 +196,17 @@ export function creationGateway(
     const i = p.intent;
     check(
       i.network === 'testnet' &&
-        i.operation === 'CreateAccount' &&
-        i.sourceAddress !== i.destinationAddress &&
+        JSON.stringify(record.intent) === JSON.stringify(i) &&
+        (i.operation === 'ChangeTrust'
+          ? i.sourceAddress !== i.issuerAddress &&
+            BigInt(i.limitUnits) > 0n &&
+            BigInt(i.limitUnits) <= 9223372036854775807n
+          : i.operation === 'CreateAccount' &&
+            i.sourceAddress !== i.destinationAddress &&
+            BigInt(i.startingStroops) >= 10000000n &&
+            BigInt(i.startingStroops) <= 1000000000n) &&
         BigInt(i.maxFeeStroops) >= 100n &&
         BigInt(i.maxFeeStroops) <= 10000n &&
-        BigInt(i.startingStroops) >= 10000000n &&
-        BigInt(i.startingStroops) <= 1000000000n &&
         i.validForSeconds >= 30 &&
         i.validForSeconds <= 300 &&
         p.maxTime - p.minTime === i.validForSeconds,
@@ -232,6 +238,7 @@ export function creationGateway(
   return Object.freeze({
     observationFailure,
     observe: observeCreation,
+    trustlines: accountInspector.trustlines,
     destination,
     dispatch,
     history: rpc.history,

@@ -2,7 +2,11 @@ import { Networks, rpc } from '@stellar/stellar-sdk';
 
 import { TESTNET_RPC_URL, REQUEST_TIMEOUT_MS } from './network.js';
 export { TESTNET_RPC_URL, REQUEST_TIMEOUT_MS };
-export { accountInspector, validClassicAddress } from './accounts.js';
+export {
+  accountInspector,
+  validClassicAddress,
+  trustEvidence,
+} from './accounts.js';
 export class DoctorError extends Error {
   constructor(
     public readonly code:

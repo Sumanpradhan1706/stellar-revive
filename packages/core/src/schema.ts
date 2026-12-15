@@ -36,11 +36,12 @@ function portableWasm(path: string) {
       )
   );
 }
+export const assetCode = z
+  .string()
+  .regex(/^[a-zA-Z0-9]{1,12}$/, 'Use 1–12 ASCII letters or digits.');
 const asset = z.strictObject({
   name,
-  code: z
-    .string()
-    .regex(/^[a-zA-Z0-9]{1,12}$/, 'Use 1–12 ASCII letters or digits.'),
+  code: assetCode,
   issuer: name,
 });
 const trustline = z.strictObject({ account: name, asset: name });

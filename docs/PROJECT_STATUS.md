@@ -1,5 +1,7 @@
 # Project status
 
+SR-004C starts at PR #3 merge `2b60d80`. All nine [feature, pull request and merged main jobs](VERIFICATION.md#sr-004c-1) passed.
+
 SR-004B started at `6ac29f0` on `feat/sr-004b-account-creation`. The owner confirmed SR-004A feature commit `6b5ac16` passed all six hosted push and pull request checks and merged through PR #2. SR-003B previously merged through PR #1.
 
 ## Completed and verified
@@ -29,12 +31,12 @@ SR-004B started at `6ac29f0` on `feat/sr-004b-account-creation`. The owner confi
 
 ## Implemented but not verified
 
-- SR-004B hosted CI and live guarded submission remain unverified. Successful dispatch, confirmation and transaction reconciliation have controlled evidence only.
+- SR-004C hosted CI, live trustline inspection, external ChangeTrust signer interoperability and live ChangeTrust execution remain unverified. Successful SR-004B guarded live submission remains unverified. Successful dispatch, confirmation and transaction reconciliation have controlled evidence only.
 - Linux/macOS runtime behavior has not been locally verified.
 
 ## In progress
 
-- The owner approved R1 within the controlled, trusted-local scope. PR #3 awaits owner commit and hosted checks.
+- SR-004C combines [inspection](ASSETS_AND_TRUSTLINES.md), [ChangeTrust preparation, signature verification and guarded submission](TRUSTLINE_CREATION.md). Controlled verification covers the shared engine. Owner review remains pending.
 
 ## Planned
 

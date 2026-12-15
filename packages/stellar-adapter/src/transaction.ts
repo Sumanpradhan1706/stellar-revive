@@ -1,5 +1,6 @@
 import {
   Account,
+  Asset,
   Keypair,
   Networks,
   Operation,
@@ -10,12 +11,20 @@ import { validClassicAddress, sourceEvidence } from './accounts.js';
 
 // Structural inputs keep the adapter independent of core.
 interface Body {
-  intent: {
-    sourceAddress: string;
-    destinationAddress: string;
-    startingStroops: string;
-    maxFeeStroops: string;
-  };
+  intent: { sourceAddress: string; maxFeeStroops: string } & (
+    | {
+        operation: 'CreateAccount';
+        destinationAddress: string;
+        startingStroops: string;
+      }
+    | {
+        operation: 'ChangeTrust';
+        issuerAddress: string;
+        code: string;
+        assetType: 'credit_alphanum4' | 'credit_alphanum12';
+        limitUnits: string;
+      }
+  );
   evidence: { sequence: string };
   minTime: number;
   maxTime: number;
@@ -34,7 +43,24 @@ export function transactionHash(text: string) {
   ).toString('hex');
 }
 function build({ intent: i, evidence, minTime, maxTime }: Body) {
-  const amount = i.startingStroops.padStart(8, '0');
+  const units =
+    i.operation === 'CreateAccount' ? i.startingStroops : i.limitUnits;
+  if (!/^[1-9][0-9]{0,18}$/.test(units) || BigInt(units) > 9223372036854775807n)
+    throw new Error('Invalid amount.');
+  const padded = units.padStart(8, '0');
+  const amount = padded.slice(0, -7) + '.' + padded.slice(-7);
+  const asset =
+    i.operation === 'ChangeTrust'
+      ? new Asset(i.code, i.issuerAddress)
+      : undefined;
+  if (
+    i.operation === 'ChangeTrust' &&
+    (!asset ||
+      asset.isNative() ||
+      asset.getAssetType() !== i.assetType ||
+      i.sourceAddress === i.issuerAddress)
+  )
+    throw new Error('Unsupported line.');
   const transaction = new TransactionBuilder(
     new Account(i.sourceAddress, evidence.sequence),
     {
@@ -44,10 +70,12 @@ function build({ intent: i, evidence, minTime, maxTime }: Body) {
     },
   )
     .addOperation(
-      Operation.createAccount({
-        destination: i.destinationAddress,
-        startingBalance: amount.slice(0, -7) + '.' + amount.slice(-7),
-      }),
+      i.operation === 'ChangeTrust'
+        ? Operation.changeTrust({ asset: asset!, limit: amount })
+        : Operation.createAccount({
+            destination: i.destinationAddress,
+            startingBalance: amount,
+          }),
     )
     .build();
   const unsignedXdr = transaction.toXdr();
@@ -58,12 +86,18 @@ function build({ intent: i, evidence, minTime, maxTime }: Body) {
     tx.operations.length !== 1 ||
     !op ||
     op.sourceAccount !== null ||
-    op.body.type !== 'createAccount' ||
-    op.body.createAccountOp.destination.toXdr('base64') !==
-      Keypair.fromPublicKey(i.destinationAddress)
-        .xdrPublicKey()
-        .toXdr('base64') ||
-    op.body.createAccountOp.startingBalance !== BigInt(i.startingStroops) ||
+    (i.operation === 'ChangeTrust'
+      ? op.body.type !== 'changeTrust' ||
+        op.body.changeTrustOp.limit !== BigInt(i.limitUnits) ||
+        op.body.changeTrustOp.line.toXdr('base64') !==
+          asset!.toChangeTrustXdrObject().toXdr('base64')
+      : op.body.type !== 'createAccount' ||
+        op.body.createAccountOp.destination.toXdr('base64') !==
+          Keypair.fromPublicKey(i.destinationAddress)
+            .xdrPublicKey()
+            .toXdr('base64') ||
+        op.body.createAccountOp.startingBalance !==
+          BigInt(i.startingStroops)) ||
     tx.sourceAccount.type !== 'keyTypeEd25519' ||
     !Buffer.from(tx.sourceAccount.ed25519.toBytes()).equals(
       Keypair.fromPublicKey(i.sourceAddress).rawPublicKey(),

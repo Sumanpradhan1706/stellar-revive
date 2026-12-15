@@ -30,7 +30,7 @@ export async function runCli(
   const program = new Command()
     .name('revive')
     .description(
-      'StellarRevive: validate and plan blueprints offline, inspect Testnet and provision one Testnet account.',
+      'StellarRevive: validate and plan blueprints offline, inspect Testnet and guard account and trustline creation.',
     )
     .version(metadata.version);
   program.exitOverride().configureOutput({
@@ -103,7 +103,7 @@ export async function runCli(
   program
     .command('inspect')
     .description(
-      'Compare public account bindings with Testnet in read-only mode.',
+      'Inspect Testnet accounts, classic asset identities and trustlines without writes.',
     )
     .argument('<file>', 'Blueprint file path')
     .requiredOption('--bindings <path>', 'Public bindings JSON')

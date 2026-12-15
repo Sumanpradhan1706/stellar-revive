@@ -22,6 +22,12 @@ A `reservation` stage failure with reason `journal-publication` and zero request
 
 [Pre-dispatch closure](PRE_DISPATCH_CLOSURE.md) is a design proposal only.
 
+## Version 3 for ChangeTrust
+
+All states of a ChangeTrust attempt use v3 with a strict v2 intent. The holder is the source. The intent binds the logical asset name, issuer name and address, code, representation and exact positive limit in ten-millionths. The original preparation digest binds evidence that is not repeated in the journal. Only a blocked record has a diagnostic and it is required there. The same record cap, canonical checksum, source key, exclusive claims and state transitions apply. Operation-specific reasons include `issuer-unavailable`, `issuer-policy`, `trustline-present` and `trustline-limit-conflict`.
+
+The reader reconstructs the transaction hash at each reservation and verifies every subsequent link against the exact immutable attempt. A source history may cross operation formats only after a terminal record and with a higher sequence. Existing CreateAccount records retain v1 and R1 block v2 bytes. Older readers cannot parse v3. Upgrade cooperating processes together. There is no rewrite, fallback to an older schema, or permission to skip unreadable history. The protected historical v1 Admin block remains absorbing across both operations.
+
 ## Permitted transitions
 
 | Current state                          | Permitted next record                                                    | Meaning                                                                                           |

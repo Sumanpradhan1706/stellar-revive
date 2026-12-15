@@ -16,7 +16,7 @@ import { fileProvider, readPrepared } from './transactions.js';
 
 export type ControlledCreation = Pick<
   CreationServices,
-  'observe' | 'destination'
+  'observe' | 'destination' | 'trustlines' | 'observationFailure'
 > & { exchange: RpcExchange };
 async function services(
   controlled?: ControlledCreation,
@@ -52,6 +52,10 @@ async function services(
   return {
     adapter,
     journal,
+    ...(controlled.trustlines ? { trustlines: controlled.trustlines } : {}),
+    ...(controlled.observationFailure
+      ? { observationFailure: controlled.observationFailure }
+      : {}),
     observe: controlled.observe,
     destination: controlled.destination,
     history: rpc.history,
@@ -100,7 +104,7 @@ export function creationCommands(
   program
     .command('submit-transaction')
     .description(
-      'Preview a signed CreateAccount or explicitly authorize one Testnet submission.',
+      'Preview a signed CreateAccount or ChangeTrust, or explicitly authorize one Testnet submission.',
     )
     .argument('<prepared-file>')
     .requiredOption('--signed <path>', 'Ignored signed file', once)
@@ -109,7 +113,7 @@ export function creationCommands(
       'Original independent artifact digest',
       once,
     )
-    .requiredOption('--blueprint <path>', 'Declared accounts', once)
+    .requiredOption('--blueprint <path>', 'Reviewed blueprint', once)
     .requiredOption('--bindings <path>', 'Matching public identities', once)
     .option('--confirm-testnet-submission', 'Authorize exactly this submission')
     .option('--expected-hash <hash>', 'Reviewed Testnet transaction hash', once)
