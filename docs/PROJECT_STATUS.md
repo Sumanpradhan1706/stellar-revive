@@ -1,8 +1,11 @@
 # Project status
 
-SR-004A started at `8c8d93d` on `feat/sr-004a-secure-transactions`. The owner confirmed SR-003B passed feature and pull request CI and merged through PR #1.
+SR-004B started at `6ac29f0` on `feat/sr-004b-account-creation`. The owner confirmed SR-004A feature commit `6b5ac16` passed all six hosted push and pull request checks and merged through PR #2. SR-003B previously merged through PR #1.
 
 ## Completed and verified
+
+- The owner verified live Testnet connectivity, account inspection, preparation, external signing, cryptographic verification and preview. Guarded issuer execution stopped before dispatch with zero requests. The customer was created externally.
+- SR-004B passed [controlled CLI, journal, concurrency and reconciliation checks](VERIFICATION.md#sr-004b-controlled-verification). No account was created on Testnet during these checks.
 
 - The owner [verified SR-004A on December 15, 2026](VERIFICATION.md#owner-verification-on-december-15-2026). Both new CLI commands passed verification, along with all 259 tests across 12 files and all 36 tests in the isolated transaction run.
 
@@ -26,19 +29,21 @@ SR-004A started at `8c8d93d` on `feat/sr-004a-secure-transactions`. The owner co
 
 ## Implemented but not verified
 
-- SR-004A hosted CI, live RPC interoperability and compatibility with an actual external signer remain unverified.
+- SR-004B hosted CI and live guarded submission remain unverified. Successful dispatch, confirmation and transaction reconciliation have controlled evidence only.
 - Linux/macOS runtime behavior has not been locally verified.
 
 ## In progress
 
-- Independent static source review approved SR-004A for pull request creation within its controlled Testnet-only scope.
+- The owner approved R1 within the controlled, trusted-local scope. PR #3 awaits owner commit and hosted checks.
 
 ## Planned
 
-- Live submission remains unverified and outside SR-004A. SR-004B requires separate approval for submission authorization, durable attempt records and source sequence coordination.
+- A future live demonstration requires a separate owner decision and fresh evidence. Reset recovery remains planned.
 - Local networks, recovery, Soroban support and a dashboard remain planned.
 
 ## Blocked
+
+- The historical issuer attempt stopped before dispatch with zero requests and an unknown cause. The source stays reserved. R2 [closure](PRE_DISPATCH_CLOSURE.md) is deferred, unimplemented and unverified.
 
 - Global pnpm is blocked by Device Guard. Use the verified local runner: `node node_modules/pnpm/bin/pnpm.cjs <command>`.
 

@@ -79,4 +79,4 @@ The trusted local working directory determines the gitignored path `.revive/test
 
 The guard coordinates cooperative processes using the same local directory and filesystem with exclusive creation. It cannot coordinate machines, separate directories, external tools or malicious local changes. File sync cannot guarantee survival of hardware failure. Existence can change between read and request. This is neither distributed locking nor exactly-once delivery. Testnet resets can erase accounts while records remain. Reset handling and SR-009 checkpoints are future work.
 
-[Stellar's network guidance](https://developers.stellar.org/docs/networks) recommends conserving rate-limited Friendbot requests. Future additional accounts should use an owner-funded test account and Create Account through an approved signing provider. No such signing flow is implemented.
+[Stellar's network guidance](https://developers.stellar.org/docs/networks) recommends conserving rate-limited Friendbot requests. Additional Testnet accounts have a separate [CreateAccount workflow](ACCOUNT_CREATION.md) with independent authorization and attempt records.

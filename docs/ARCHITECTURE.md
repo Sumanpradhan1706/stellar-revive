@@ -31,6 +31,16 @@ Planning stays offline and inspection remains read-only. No workspace dependenci
 
 - `packages/core/src/transactions.ts` resolves names through the existing plan and bindings, checks evidence and reconstructs the preparation. `lifecycle.ts` verifies before the authorization gate and bounds the injected transport.
 - `packages/stellar-adapter/src/accounts.ts` reads account XDR and a same-ledger header. `transaction.ts` owns SDK construction, canonical round trips, Testnet hashing and Ed25519 verification. `lifecycle.ts` handles controlled RPC message validation.
-- `apps/cli/src/transactions.ts` implements the file-based signing provider, exclusive output and public summaries. `apps/cli/src/lifecycle.ts` binds the frozen SDK adapter and RPC parser once. Tests inject a raw exchange. No transaction sender is wired into the CLI.
+- `apps/cli/src/transactions.ts` implements the file provider and exclusive preparation output. `apps/cli/src/lifecycle.ts` binds the SR-004A verifier and controlled transport.
 
 See [external signing](TRANSACTION_SIGNING.md) and [lifecycle states](TRANSACTION_LIFECYCLE.md).
+
+## SR-004B
+
+The CLI in `apps/cli/src/creation.ts` loads bounded inputs, selects the fixed gateway and supplies `journal.ts` as the storage implementation. A controlled invocation supplies all network functions independently and has no fallback to the live requester. Core `creation.ts` owns preflight, authorization, dispatch and reconciliation. Core `attempts.ts` validates the append-only state machine. The Stellar adapter owns account and ledger decoding, fixed HTTPS requests and transaction evidence checks. Its raw write exchange remains private.
+
+Each observation asks for both account keys at once. The returned ledger must match the independently fetched header. The same source directory coordinates aliases and projects. See [journal guarantees and limits](TRANSACTION_ATTEMPTS.md).
+
+### SR-004B-R1
+
+The trusted adapter identifies a one-ledger advance only after decoding the paired account response and validating the independent header. Its local error classifier supplies structured evidence to core. An arbitrary thrown message cannot enable reacquisition. Core checks policy, timing and continuity, controls a single shared read budget and never passes a split sample to reservation or dispatch. The CLI prints the same bounded fields in human and JSON reports. [Closure](PRE_DISPATCH_CLOSURE.md) remains outside the executable state machine.

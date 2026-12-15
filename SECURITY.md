@@ -1,6 +1,6 @@
 # Security
 
-StellarRevive is development software for Testnet only. The sole write path is [one explicitly confirmed Friendbot request](docs/ACCOUNT_PROVISIONING.md) after fresh absence and durable reservation. Public addresses prove neither ownership nor account existence. Use only authorized disposable Testnet identities. StellarRevive handles public identities and verifies externally supplied signatures. It has no built-in transaction sender or private signer.
+StellarRevive is development software for Testnet only. The two write paths are [explicit Friendbot funding](docs/ACCOUNT_PROVISIONING.md) and [guarded CreateAccount submission](docs/ACCOUNT_CREATION.md). Public addresses prove neither ownership nor account existence. Use only authorized disposable Testnet identities. There is no private signer. The fixed Testnet sender requires explicit authorization and the original hash in addition to signature verification.
 
 Treat signed XDR as usable authorization until expiration. Keep both artifacts private under the ignored `.stellar-transactions/` directory in a trusted checkout with restricted filesystem permissions. Git ignore rules cannot prevent forced staging, backups or access by other processes. Retain the original file digest separately, review the decoded body in the external signer and never paste an envelope into diagnostics. Verification does not grant permission to submit. See [signing boundaries](docs/TRANSACTION_SIGNING.md).
 
@@ -15,3 +15,13 @@ The RPC endpoint is fixed to HTTPS Testnet, its passphrase is checked, and reque
 Do not post secrets or exploit details in public issues. Use a private vulnerability report to the repository owner if the future hosted repository enables it; otherwise arrange a private channel with Suman Pradhan before sharing details. No public security contact or hosted reporting channel has been established yet. Only the current development branch is maintained at this stage; no support SLA is promised.
 
 Ignored files include local environment files, keys, local execution state, dependencies, build outputs and coverage. Ignore rules are not a substitute for reviewing changes before committing. Dependency audit results and verification limits are recorded in docs/PROJECT_STATUS.md.
+
+## Transaction writes
+
+Keep the ignored [transaction journal](docs/TRANSACTION_ATTEMPTS.md) private and intact. Never reset or switch state roots after an uncertain send. Checksums detect accidental damage only. Other applications, local administrators and separate machines may bypass cooperative coordination. Submitting after review requires an independent owner decision. Missing history or timeout calls for read-only reconciliation and operator review.
+
+The fixed transaction gateway posts only to `https://soroban-testnet.stellar.org`. Transaction requests are limited to 8 KiB and replies to 512 KiB. Each exchange has an eight-second deadline. There are no redirects, automatic write retries, arbitrary endpoints or raw response logs. The earlier account observation header limit remains 8 MiB.
+
+The trusted boundary includes the CLI parser and dependency wiring, installed packages, system clock, TLS trust store, Git and a private local filesystem. Only the CLI binds the native HTTPS requester. Preview and reconciliation disable writes in that connector. Confirmed execution enables one send after the application checks. Library callers that supply their own connector, journal or verifier control those dependencies. This design cannot constrain arbitrary code running inside the process.
+
+Keep the state root and its ancestors under exclusive local control. Ignore rules provide neither confidentiality nor protection from forced staging. An interrupted reservation claim requires owner investigation. Never discard records to resolve a conflict. The owner verified Testnet preparation, external signing and preview. The issuer attempt remains blocked. Never treat a diagnostic, an expired authorization or a missing record as permission to unlock. [Pre-dispatch closure](docs/PRE_DISPATCH_CLOSURE.md) is a proposal only.

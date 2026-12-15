@@ -1,4 +1,5 @@
-import { xdr } from '@stellar/stellar-sdk';
+import { createHash } from 'node:crypto';
+import { Keypair, StrKey, xdr } from '@stellar/stellar-sdk';
 import { parseResponse } from './response.js';
 import { transactionHash } from './transaction.js';
 
@@ -27,13 +28,22 @@ function ledger(value: unknown): value is number {
   );
 }
 function timestamp(value: unknown) {
+  if (
+    typeof value === 'number' &&
+    Number.isSafeInteger(value) &&
+    value > 0 &&
+    value <= 4294967295
+  )
+    return BigInt(value);
   check(typeof value === 'string' && /^[1-9][0-9]{0,10}$/.test(value));
+  check(BigInt(value) <= 4294967295n);
   return BigInt(value);
 }
 export function lifecycleTransport(exchange: RpcExchange) {
   if (typeof exchange !== 'function')
     throw new Error('Expected controlled RPC exchange.');
   let id = 0;
+  let acknowledged: { hash: string; ledger: number; close: bigint } | undefined;
   async function call(
     method: 'sendTransaction' | 'getTransaction',
     params: { transaction: string } | { hash: string },
@@ -91,11 +101,32 @@ export function lifecycleTransport(exchange: RpcExchange) {
     timestamp(result.latestLedgerCloseTime);
     return result;
   }
-  return {
-    async send(signed: string, hash: string, signal: AbortSignal) {
+  const transport = {
+    async send(
+      signed: string,
+      hash: string,
+      signal: AbortSignal,
+      observation?: { observedLedger: number; closeTime: number },
+    ) {
       check(transactionHash(signed) === hash);
       const r = await call('sendTransaction', { transaction: signed }, signal);
       check(r.hash === hash);
+      if (observation) {
+        const close = timestamp(r.latestLedgerCloseTime);
+        check(
+          ledger(r.latestLedger) &&
+            r.latestLedger >= observation.observedLedger &&
+            (r.latestLedger === observation.observedLedger
+              ? close === BigInt(observation.closeTime)
+              : close > BigInt(observation.closeTime)),
+        );
+      }
+      if (ledger(r.latestLedger))
+        acknowledged = {
+          hash,
+          ledger: r.latestLedger,
+          close: timestamp(r.latestLedgerCloseTime),
+        };
       const status = r.status;
       check(
         status === 'ERROR' ||
@@ -112,6 +143,21 @@ export function lifecycleTransport(exchange: RpcExchange) {
       observedLedger: number,
       signal: AbortSignal,
     ) {
+      const result = await transport.history(
+        hash,
+        createHash('sha256').update(signed).digest('hex'),
+        observedLedger,
+        signal,
+      );
+      if (result.status === 'RESET') throw new Error('Ledger regression.');
+      return result.status;
+    },
+    async history(
+      hash: string,
+      signedDigest: string,
+      observedLedger: number,
+      signal: AbortSignal,
+    ) {
       const r = await call('getTransaction', { hash }, signal);
       check(r.txHash === hash);
       check(
@@ -122,39 +168,68 @@ export function lifecycleTransport(exchange: RpcExchange) {
       const oldest = timestamp(r.oldestLedgerCloseTime),
         latest = timestamp(r.latestLedgerCloseTime);
       check(
-        r.latestLedger >= observedLedger &&
-          (r.latestLedger === r.oldestLedger
-            ? oldest === latest
-            : oldest < latest),
+        r.latestLedger === r.oldestLedger ? oldest === latest : oldest < latest,
       );
+      const range = {
+        latest: r.latestLedger,
+        oldest: r.oldestLedger,
+        oldestCloseTime: Number(oldest),
+        closeTime: Number(latest),
+      };
+      if (
+        r.latestLedger < observedLedger ||
+        (acknowledged?.hash === hash &&
+          (r.latestLedger < acknowledged.ledger ||
+            (r.latestLedger === acknowledged.ledger
+              ? latest !== acknowledged.close
+              : latest <= acknowledged.close)))
+      )
+        return { ...range, status: 'RESET' as const };
       const status = r.status;
       if (status === 'NOT_FOUND') {
         // Stellar RPC also serializes zero values for a missing transaction.
         check(
           (!('ledger' in r) || r.ledger === 0) &&
-            (!('createdAt' in r) || r.createdAt === '0') &&
+            (!('createdAt' in r) || r.createdAt === '0' || r.createdAt === 0) &&
             (!('applicationOrder' in r) || r.applicationOrder === 0) &&
             (!('feeBump' in r) || r.feeBump === false) &&
             !('envelopeXdr' in r) &&
             !('resultXdr' in r) &&
             !('resultMetaXdr' in r),
         );
-        return status;
+        return { ...range, status } as const;
       }
       check(status === 'SUCCESS' || status === 'FAILED');
+      const signed = r.envelopeXdr;
       check(
         ledger(r.ledger) &&
           r.ledger > observedLedger &&
           r.ledger >= r.oldestLedger &&
           r.ledger <= r.latestLedger &&
           r.feeBump === false &&
-          r.envelopeXdr === signed &&
+          typeof signed === 'string' &&
+          signed.length <= 4096 &&
+          createHash('sha256').update(signed).digest('hex') === signedDigest &&
           transactionHash(signed) === hash &&
           typeof r.resultXdr === 'string',
       );
       const env = xdr.TransactionEnvelope.fromXdr(signed, 'base64');
-      check(env.type === 'envelopeTypeTx');
+      check(
+        env.type === 'envelopeTypeTx' &&
+          env.toXdr('base64') === signed &&
+          env.v1.signatures.length === 1 &&
+          env.v1.signatures[0],
+      );
       const { tx } = env.v1;
+      check(tx.sourceAccount.type === 'keyTypeEd25519');
+      const signer = Keypair.fromPublicKey(
+        StrKey.encodeEd25519PublicKey(tx.sourceAccount.ed25519.toBytes()),
+      );
+      const signature = env.v1.signatures[0];
+      check(
+        Buffer.from(signature.hint.toBytes()).equals(signer.signatureHint()) &&
+          signer.verify(Buffer.from(hash, 'hex'), signature.signature),
+      );
       const created = timestamp(r.createdAt);
       check(
         tx.cond.type === 'precondTime' &&
@@ -187,7 +262,13 @@ export function lifecycleTransport(exchange: RpcExchange) {
           (op.tr.createAccountResult.type === 'createAccountSuccess') ===
             (status === 'SUCCESS'),
       );
-      return status;
+      return {
+        ...range,
+        status,
+        includedAt: Number(created),
+        ledger: r.ledger,
+      } as const;
     },
   };
+  return transport;
 }

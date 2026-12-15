@@ -8,7 +8,9 @@ StellarRevive validates and orders accounts, classic assets, trustlines and cont
 
 On December 14, 2026, the owner [verified SR-003B on Stellar Testnet](docs/VERIFICATION.md#owner-verification-on-december-14-2026). One funding request was acknowledged. A later ledger showed the account present, and a second authorized execution sent zero additional requests. The owner confirmed both hosted checks passed and PR #1 merged. General execution, local networks, recovery and a dashboard remain planned. Mainnet is prohibited.
 
-SR-004A adds [unsigned Testnet CreateAccount preparation and offline signature verification](docs/TRANSACTION_SIGNING.md). Both commands support `--json`. The [transaction lifecycle](docs/TRANSACTION_LIFECYCLE.md) runs with injected transports in controlled tests. There is no transaction submission command.
+SR-004A adds [unsigned Testnet CreateAccount preparation and offline signature verification](docs/TRANSACTION_SIGNING.md). The owner confirmed all six hosted checks passed and PR #2 merged at `6ac29f0`.
+
+SR-004B adds [guarded account creation](docs/ACCOUNT_CREATION.md). `submit-transaction` defaults to a read-only preview. Explicit approval and the reviewed hash can enable a real Testnet write. `reconcile-transaction` uses a [durable local journal](docs/TRANSACTION_ATTEMPTS.md) to check a hash without resubmitting. The owner verified external signing and preview. Guarded execution stopped before dispatch. [R1 diagnostics and read-only checks](docs/ACCOUNT_CREATION.md#r1-diagnostics) preserve the source lock.
 
 ## Setup
 
