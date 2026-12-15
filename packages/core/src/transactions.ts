@@ -26,7 +26,7 @@ const uint = z
   .refine((v) => v.length < 19 || v <= '9223372036854775807');
 const seconds = z.number().int().positive().max(4294967295);
 const address = z.string().regex(/^G[A-Z2-7]{55}$/);
-const intentSchema = z.strictObject({
+export const intentSchema = z.strictObject({
   version: z.literal(1),
   network: z.literal('testnet'),
   operation: z.literal('CreateAccount'),
@@ -60,7 +60,7 @@ export type TransactionIntent = z.infer<typeof intentSchema>;
 export type SourceEvidence = z.infer<typeof evidenceSchema>;
 export type BodyInput = {
   intent: TransactionIntent;
-  evidence: SourceEvidence;
+  evidence: Pick<SourceEvidence, 'sequence'>;
   minTime: number;
   maxTime: number;
 };
@@ -141,7 +141,7 @@ export function transactionIntent(
     valid,
   );
 }
-function validateIntent(input: unknown, valid: ValidateAddress) {
+export function validateIntent(input: unknown, valid: ValidateAddress) {
   if (!plainFields(input, Object.keys(intentSchema.shape)))
     throw new Error('Invalid intent fields.');
   const parsed = intentSchema.safeParse(input);
@@ -164,27 +164,60 @@ function validateIntent(input: unknown, valid: ValidateAddress) {
   return i;
 }
 
-export function prepareTransaction(
+export class SourceValidationError extends Error {
+  constructor(
+    readonly reason:
+      | 'source-unavailable'
+      | 'source-freshness'
+      | 'source-authorization'
+      | 'source-sequence'
+      | 'balance-reserve',
+    message: string,
+  ) {
+    super(message);
+  }
+}
+export class AuthorizationExpired extends Error {}
+export function validateSource(
   input: TransactionIntent,
   source: unknown,
   now: number,
   adapter: TransactionAdapter,
-): PreparedTransaction {
+): SourceEvidence {
   const intent = validateIntent(input, adapter.valid);
   if (!plainFields(source, Object.keys(evidenceSchema.shape)))
     throw new Error('Invalid source fields.');
   const parsed = evidenceSchema.safeParse(source);
-  if (!parsed.success || !seconds.safeParse(now).success)
-    throw new Error('Missing or unsupported source evidence.');
+  if (!parsed.success || !seconds.safeParse(now).success) {
+    const field = parsed.error?.issues[0]?.path[0];
+    throw new SourceValidationError(
+      ['masterWeight', 'low', 'medium', 'extraSigners'].includes(String(field))
+        ? 'source-authorization'
+        : [
+              'balanceStroops',
+              'baseFeeStroops',
+              'baseReserveStroops',
+              'subentries',
+              'liabilities',
+              'sponsorship',
+            ].includes(String(field))
+          ? 'balance-reserve'
+          : field === 'sequence'
+            ? 'source-sequence'
+            : 'source-unavailable',
+      'Missing or unsupported source evidence.',
+    );
+  }
   const evidence = parsed.data;
-  if (
-    evidence.address !== intent.sourceAddress ||
-    evidence.closeTime > now ||
-    now - evidence.closeTime > 30 ||
-    evidence.masterWeight < Math.max(evidence.low, evidence.medium) ||
-    BigInt(evidence.sequence) >= 9223372036854775807n
-  )
-    throw new Error('Stale, mismatched or unauthorized source evidence.');
+  const invalid = 'Stale, mismatched or unauthorized source evidence.';
+  if (evidence.address !== intent.sourceAddress)
+    throw new SourceValidationError('source-unavailable', invalid);
+  if (evidence.closeTime > now || now - evidence.closeTime > 30)
+    throw new SourceValidationError('source-freshness', invalid);
+  if (evidence.masterWeight < Math.max(evidence.low, evidence.medium))
+    throw new SourceValidationError('source-authorization', invalid);
+  if (BigInt(evidence.sequence) >= 9223372036854775807n)
+    throw new SourceValidationError('source-sequence', invalid);
   const reserve = 2n * BigInt(evidence.baseReserveStroops),
     fee = BigInt(intent.maxFeeStroops),
     amount = BigInt(intent.startingStroops);
@@ -195,7 +228,21 @@ export function prepareTransaction(
     amount < reserve ||
     BigInt(evidence.balanceStroops) < reserve + amount + fee
   )
-    throw new Error('Insufficient balance, reserve or fee evidence.');
+    throw new SourceValidationError(
+      'balance-reserve',
+      'Insufficient balance, reserve or fee evidence.',
+    );
+  return evidence;
+}
+
+export function prepareTransaction(
+  input: TransactionIntent,
+  source: unknown,
+  now: number,
+  adapter: TransactionAdapter,
+): PreparedTransaction {
+  const intent = validateIntent(input, adapter.valid);
+  const evidence = validateSource(intent, source, now, adapter);
   const body = {
     intent,
     evidence,
@@ -234,12 +281,12 @@ export function verifyTransaction(
     )
       throw new Error();
     const artifact = artifactSchema.parse(uniqueJson(source));
-    if (
-      !seconds.safeParse(now).success ||
-      now < artifact.minTime ||
-      now >= artifact.maxTime
-    )
+    if (!seconds.safeParse(now).success || now < artifact.minTime)
       throw new Error();
+    if (now >= artifact.maxTime)
+      throw new AuthorizationExpired(
+        'Verification rejected. Check artifact, digest, validity and external signature.',
+      );
     const rebuilt = prepareTransaction(
       artifact.intent,
       artifact.evidence,
@@ -253,9 +300,10 @@ export function verifyTransaction(
     )
       throw new Error();
     return rebuilt;
-  } catch {
-    throw new Error(
-      'Verification rejected. Check artifact, digest, validity and external signature.',
-    );
+  } catch (error) {
+    if (error instanceof AuthorizationExpired) throw error;
   }
+  throw new Error(
+    'Verification rejected. Check artifact, digest, validity and external signature.',
+  );
 }

@@ -1,3 +1,51 @@
+# SR-004B and R1 finalization for PR #3
+
+**Owner-verified live Testnet observations.** Connectivity, account inspection, preparation, external signing, cryptographic signature verification and preview succeeded. Owner-authorized issuer execution stopped before dispatch with zero requests. The durable v1 block remains in effect. Its cause is unknown. A ledger transition remains a hypothesis. The customer was created outside StellarRevive's guarded workflow.
+
+**Controlled evidence.** The owner independently verified 306 production tests, 47 creation tests and 44 local signing helper checks and approved R1 for the trusted-local scope. Finalization added one initial publication acknowledgement regression. The final local production run passed 307 of 307 in 13 files (38.09 seconds). The creation suite passed 48 of 48 (35.87 seconds). Controlled fixtures exercised authorized dispatch, ledger confirmation, reconciliation, bounded ledger-transition reacquisition, journal compatibility, diagnostics, process contention and interruption.
+
+The new case publishes the first reservation and throws before returning its snapshot. No dispatch occurs. A fresh journal instance sees the same reserved head, reconciliation exits 3 and another project using the same source is blocked. [Publication failure](TRANSACTION_ATTEMPTS.md#lost-reservation-acknowledgement) cannot establish that no record exists.
+
+**Pending or deferred.** Successful guarded live submission remains unverified. Hosted CI for SR-004B and R1 is pending. R2 closure remains design-only, deferred and unverified. No historical record was changed.
+
+# SR-004B-R1 verification
+
+## Owner evidence before R1
+
+The owner demonstrated live Testnet preparation, external Stellar Lab signing, independent verification and read-only preview. The customer was created externally. The guarded issuer execution returned safety-block, exit 2 and zero requests. Reconciliation reported blocked, exit 3. The expired [historical attempt](PRE_DISPATCH_CLOSURE.md#decision-for-the-historical-attempt) remains reserved against the source. The original catch discarded the reason and the state machine has no closure path. A ledger transition is one hypothesis. No exact cause is established.
+
+## Controlled R1 run
+
+The 294 earlier cases and 12 additions passed together in 13 files (306 passed, zero failed or skipped, 39.96 seconds). The isolated creation suite passed 47 of 47 in 35.66 seconds. Tests use synthetic identities, scripted RPC replies, disposable journals and controlled transports. The local helper separately passed 44 checks with zero network calls. ESLint, strict type checking and all three workspace builds passed. The compiled CLI returned version 0.1.0 and help for the root and all nine commands.
+
+Coverage includes a validated one-ledger split followed by complete reacquisition and one simulated dispatch after uncertainty, a shared deadline and read budget, regression and linkage failures, changed account policy, expiry, forged error messages, v1 compatibility, v2 restart diagnostics, failed diagnostic persistence and a lost uncertainty publication acknowledgement. The first new success fixture incorrectly placed confirmation at the observation ledger. The verifier rejected it and the corrected fixture uses a later ledger. Lint excludes private runtime directories, including ignored helper scripts, which have their own offline checks.
+
+No live transaction, authorization renewal, reservation closure or journal migration was performed for R1. Hosted CI and real guarded submission remain unverified.
+
+# SR-004B controlled verification
+
+The clean baseline on `feat/sr-004b-account-creation` at `6ac29f0` passed 259 tests in 12 files in 14.23 seconds. Node 24.15.0 and local pnpm 10.34.10 were used. The pre-review workspace run passed 281 tests across 13 files in 18.76 seconds with zero failures or skips. All 22 focused tests passed in 14.46 seconds, including paired SDK account XDR observations. ESLint, Prettier, strict TypeScript and all three builds passed.
+
+## Security review
+
+The reviewed workspace passed 294 tests in 13 files in 42.94 seconds. The isolated creation suite passed 35 tests in 36.99 seconds. Both runs had zero failures and zero skips. The 281 earlier cases remain, with corrections to synthetic ledger times and destination appearance so those fixtures describe consistent ledger transitions. The review adds 13 cases. ESLint, strict type checking and all three builds passed locally.
+
+- Compiled child processes terminated before reservation, during publication, during reinspection, after uncertain publication, during dispatch, after acknowledgement, during lookup and during terminal publication. The harness used disposable data and blocked native network access. Restart checks covered interrupted claims and lookup without the original signing files.
+- Process races covered aliases, projects, identical and different hashes, a higher sequence, an independent source and concurrent reconciliation. Filesystem tests covered damaged histories, incomplete slots, invalid encodings, hard links, directory junctions on Windows and growth during reads.
+- Controlled replies exercised header conflicts, changed sequence, acknowledgement regression, clock conflicts, cancellation, response size, duplicate fields and expiry during a simulated TLS handshake. These checks do not establish power-loss durability, POSIX behavior on this Windows run, external signer support or live RPC interoperability.
+
+## Controlled demonstrations
+
+- The compiled CLI ran in temporary Git-ignored state and artifact directories with synthetic identities and injected RPC replies. Child processes disabled fetch and HTTPS requests. A separate adapter test supplied a fake HTTPS requester and checked the endpoint, single POST and redirect rejection.
+- Preview created no journal. One simulated PENDING submission confirmed matching success at synthetic ledger 101. TRY_AGAIN_LATER produced exit 3. A later matched failure produced exit 4 with zero additional dispatches.
+- Independent Node processes contended for the same source across projects and aliases. Exactly one reservation won. A second source succeeded independently. Deliberate process exits before and during simulated dispatch left reserved and submission-uncertain records respectively. After removing the synthetic signing files and advancing the test clock beyond expiry, the latter confirmed through read-only lookup. No release followed missing history or timeout.
+- The initial controlled run used no live RPC, funding, wallet or account creation. See the later owner evidence above.
+
+```powershell
+node node_modules/pnpm/bin/pnpm.cjs build
+node node_modules/pnpm/bin/pnpm.cjs exec vitest run packages/stellar-adapter/creation.test.ts
+```
+
 # SR-004A controlled verification
 
 ## Owner verification on December 15, 2026
@@ -9,9 +57,9 @@ The owner independently verified `feat/sr-004a-secure-transactions` against base
 | Full workspace (12 files)  | 259/259 | 12.11 seconds |
 | Isolated transaction suite |   36/36 | 15.61 seconds |
 
-The owner verified both `prepare-transaction` and `verify-transaction` and confirmed that the CLI exposes no live transaction submission command. Git whitespace checks passed. Local reservations and transaction artifacts remained untracked. The reverse applicability check for the reviewed diff returned exit code 0 before this documentation update.
+The owner verified both `prepare-transaction` and `verify-transaction` and confirmed that SR-004A exposed no live transaction submission command. Git whitespace checks passed. Local reservations and transaction artifacts remained untracked. The reverse applicability check for the reviewed diff returned exit code 0 before the owner documentation update.
 
-The independent static source review approved pull request creation within SR-004A's controlled Testnet-only scope. Hosted CI, live RPC interoperability, compatibility with an actual external signer and live submission remain unverified.
+The independent static review approved SR-004A for pull request creation. The owner subsequently confirmed all six hosted push and PR checks passed for feature commit `6b5ac16` and PR #2 merged at `6ac29f0`. Live RPC interoperability, actual external signer compatibility and live submission were outside that verification.
 
 ## December 15 security review
 

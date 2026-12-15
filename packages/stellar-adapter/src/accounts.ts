@@ -195,26 +195,72 @@ export const accountInspector = {
 };
 
 export async function sourceEvidence(address: string) {
-  const deadline = AbortSignal.timeout(24000);
+  return (await observeCreation(address)).source;
+}
+
+type ObservationReason =
+  | Failure
+  | 'source-unavailable'
+  | 'source-sequence'
+  | 'source-authorization'
+  | 'balance-reserve'
+  | 'destination-unknown'
+  | 'ledger-transition'
+  | 'ledger-regression'
+  | 'header-integrity';
+class ObservationError extends Error {
+  constructor(
+    readonly reason: ObservationReason,
+    readonly advanced?: Awaited<ReturnType<typeof observeCreation>>,
+  ) {
+    super('Unsupported source configuration or inconsistent ledger header.');
+  }
+}
+// Only a locally decoded header exactly one ledger ahead carries retry evidence.
+export function observationFailure(error: unknown) {
+  if (error instanceof ObservationError)
+    return { reason: error.reason, advanced: error.advanced };
+  if (error instanceof FailureError) return { reason: error.reason };
+  return undefined;
+}
+
+export async function observeCreation(
+  address: string,
+  destination?: string,
+  signal?: AbortSignal,
+) {
+  const timeout = AbortSignal.timeout(24000);
+  const deadline = signal ? AbortSignal.any([timeout, signal]) : timeout;
   let account: xdr.AccountEntry | undefined;
   let protocol: number | undefined;
   let lastModified = 0;
-  const observed = (
-    await readAccounts(
-      'testnet',
-      [address],
-      deadline,
-      (entry, version, modified) => {
-        lastModified = modified;
-        account = entry;
-        protocol = version;
-      },
-    )
-  ).get(address);
+  const accounts = await readAccounts(
+    'testnet',
+    destination === undefined ? [address] : [address, destination],
+    deadline,
+    (entry, version, modified) => {
+      if (
+        entry.accountId.toXdr('base64') !==
+        Keypair.fromPublicKey(address).xdrPublicKey().toXdr('base64')
+      )
+        return;
+      lastModified = modified;
+      account = entry;
+      protocol = version;
+    },
+  );
+  const observed = accounts.get(address);
+  const target =
+    destination === undefined ? undefined : accounts.get(destination);
   if (!account || observed?.state !== 'present')
-    throw new Error('Source account presence unconfirmed.');
+    throw new ObservationError(
+      observed?.state === 'unknown' ? observed.reason : 'source-unavailable',
+    );
   try {
     const latest = await request('getLatestLedger', undefined, deadline);
+    const integrity = (condition: unknown) => {
+      if (!condition) throw new ObservationError('header-integrity');
+    };
     check(
       typeof latest.headerXdr === 'string' && latest.headerXdr.length <= 8192,
     );
@@ -222,41 +268,42 @@ export async function sourceEvidence(address: string) {
     let header: xdr.LedgerHeader;
     try {
       header = xdr.LedgerHeader.fromXdr(latest.headerXdr, 'base64');
-      check(header.toXdr('base64') === latest.headerXdr);
+      integrity(header.toXdr('base64') === latest.headerXdr);
     } catch {
       const history = xdr.LedgerHeaderHistoryEntry.fromXdr(
         latest.headerXdr,
         'base64',
       );
-      check(
+      integrity(
         history.toXdr('base64') === latest.headerXdr &&
           Buffer.from(history.hash.toBytes()).toString('hex') === latest.id,
       );
       header = history.header;
     }
-    check(
+    integrity(
       createHash('sha256').update(header.toXdr()).digest('hex') === latest.id,
     );
-    check(
-      header.ledgerSeq === observed.ledger &&
-        latest.sequence === observed.ledger &&
-        String(header.scpValue.closeTime) === latest.closeTime &&
+    integrity(
+      header.ledgerSeq === latest.sequence &&
+        (String(header.scpValue.closeTime) === latest.closeTime ||
+          (typeof latest.closeTime === 'number' &&
+            Number.isSafeInteger(latest.closeTime) &&
+            BigInt(latest.closeTime) === header.scpValue.closeTime)) &&
         header.ledgerVersion === latest.protocolVersion &&
         protocol === header.ledgerVersion,
     );
-    check(
-      account.signers.length === 0 &&
-        account.numSubEntries === 0 &&
-        account.seqNum >= 0n,
-    );
+    if (account.signers.length)
+      throw new ObservationError('source-authorization');
+    if (account.numSubEntries) throw new ObservationError('balance-reserve');
+    if (account.seqNum < 0n) throw new ObservationError('source-sequence');
     if (account.ext.type === 'v1') {
       const { liabilities, ext } = account.ext.v1;
-      check(liabilities.buying === 0n && liabilities.selling === 0n);
+      if (liabilities.buying !== 0n || liabilities.selling !== 0n)
+        throw new ObservationError('balance-reserve');
       if (ext.type === 'v2') {
         const v = ext.v2;
-        check(
-          !v.numSponsored && !v.numSponsoring && !v.signerSponsoringIDs.length,
-        );
+        if (v.numSponsored || v.numSponsoring || v.signerSponsoringIDs.length)
+          throw new ObservationError('balance-reserve');
         if (v.ext.type === 'v3')
           check(
             v.ext.v3.seqLedger <= lastModified &&
@@ -265,24 +312,50 @@ export async function sourceEvidence(address: string) {
       }
     }
     const [masterWeight, low, medium] = account.thresholds.toBytes();
-    return {
-      ...observed,
-      address,
-      sequence: String(account.seqNum),
-      masterWeight,
-      low,
-      medium,
-      closeTime: Number(header.scpValue.closeTime),
-      baseFeeStroops: String(header.baseFee),
-      baseReserveStroops: String(header.baseReserve),
-      subentries: 0,
-      extraSigners: 0,
-      liabilities: '0',
-      sponsorship: false,
+    if (
+      destination !== undefined &&
+      (!target ||
+        target.state === 'unknown' ||
+        target.ledger !== observed.ledger)
+    )
+      throw new ObservationError('destination-unknown');
+    const pair = {
+      headerHash: String(latest.id),
+      previousHash: Buffer.from(header.previousLedgerHash.toBytes()).toString(
+        'hex',
+      ),
+      destination: {
+        address: destination,
+        state: target?.state,
+        ledger: observed.ledger,
+      },
+      source: {
+        ...observed,
+        address,
+        sequence: String(account.seqNum),
+        masterWeight,
+        low,
+        medium,
+        closeTime: Number(header.scpValue.closeTime),
+        baseFeeStroops: String(header.baseFee),
+        baseReserveStroops: String(header.baseReserve),
+        subentries: 0,
+        extraSigners: 0,
+        liabilities: '0',
+        sponsorship: false,
+      },
     };
-  } catch {
-    throw new Error(
-      'Unsupported source configuration or inconsistent ledger header.',
-    );
+    if (header.ledgerSeq < observed.ledger)
+      throw new ObservationError('ledger-regression');
+    if (header.ledgerSeq !== observed.ledger) {
+      if (destination && header.ledgerSeq === observed.ledger + 1)
+        throw new ObservationError('ledger-transition', pair);
+      throw new ObservationError('header-integrity');
+    }
+    return pair;
+  } catch (error) {
+    if (error instanceof ObservationError || error instanceof FailureError)
+      throw error;
+    throw new ObservationError('header-integrity');
   }
 }

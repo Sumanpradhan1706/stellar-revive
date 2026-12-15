@@ -7,6 +7,7 @@ import type { checkTestnet } from '@stellar-revive/stellar-adapter';
 import type { AccountInspector } from '@stellar-revive/core';
 import { inspect } from './inspect.js';
 import { transactionCommands } from './transactions.js';
+import { creationCommands, type ControlledCreation } from './creation.js';
 import type { TransactionAdapter } from '@stellar-revive/core';
 
 const metadata = JSON.parse(
@@ -23,6 +24,7 @@ export async function runCli(
   inspector?: AccountInspector,
   services?: ProvisionServices,
   transactionSource?: TransactionAdapter['source'],
+  controlled?: ControlledCreation,
 ): Promise<number> {
   let status = 0;
   const program = new Command()
@@ -33,13 +35,25 @@ export async function runCli(
     .version(metadata.version);
   program.exitOverride().configureOutput({
     writeOut: io.out,
-    writeErr: ['prepare-transaction', 'verify-transaction'].includes(
-      args[0] ?? '',
-    )
+    writeErr: [
+      'prepare-transaction',
+      'verify-transaction',
+      'submit-transaction',
+      'reconcile-transaction',
+    ].includes(args[0] ?? '')
       ? () => io.err('Invalid transaction arguments. See command help.\n')
       : io.err,
   });
   transactionCommands(program, io, transactionSource);
+  creationCommands(
+    program,
+    io,
+    args,
+    (code) => {
+      status = code;
+    },
+    controlled,
+  );
   program
     .command('validate')
     .description(

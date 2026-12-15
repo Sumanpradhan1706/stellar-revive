@@ -59,3 +59,18 @@ All local checks passed with 50 deterministic tests. Live Testnet identity and h
 - Separate authorization from verification. Inject RPC exchange for controlled lifecycle tests and defer live submission until attempts and sequence ownership survive crashes. Refuse speculative retries after ambiguous outcomes.
 - Keep transaction files in an ignored directory separate from Friendbot state. Require Git and a trusted working directory to reduce accidental publication. Use temporary-file sync and exclusive hard-link creation because a direct write can expose a partial result and rename may overwrite existing files.
 - Bind verification and RPC decoding at composition time. Permit only an evidence reader override in CLI tests and raw simulated RPC responses in the controlled lifecycle. Recheck expiry immediately before dispatch.
+
+## SR-004B
+
+- Recheck the blueprint and bindings on submission. The Stellar hash alone cannot identify a logical project. Preserve explicit digest, confirmation and hash checks.
+- Publish a complete numbered directory for each state change. A mutable lock with a timeout could discard evidence or allow replay after process death. Coordinate by source address on Testnet and advance only after matching ledger confirmation and a fresh higher sequence.
+- Store public metadata and a digest of the exact signed envelope. This permits historical comparison after expiry without persisting an executable signature. A different envelope for the same body remains unresolved.
+- Use one dedicated HTTPS connection per transaction exchange with no redirect or retry. Accept safe integer and canonical decimal timestamps because SDK declarations and wire representations differ. Unsupported responses remain uncertain.
+- Place staging outside the committed source tree. Require a separate exclusive claim for every reservation. An interrupted claim can require manual investigation, but a missing published reservation cannot silently free the source while its claim remains.
+- Retain the inclusion close time in terminal records. A later observation of that same ledger must have the same time. Delay the signed body until TLS authentication and a final local time check.
+
+## SR-004B-R1
+
+- Reject broad transport retries and mixed ledger evidence. Only an authenticated Testnet endpoint reporting a validated one-ledger advance permits a complete fresh read. Both inspection stages share two extra reads and 24 seconds. Write attempts remain single-use.
+- Add v2 only for newly diagnosed blocks. Rewriting v1 would invalidate prior checksums and erase the distinction between observation and inference. The block remains absorbing.
+- Keep recovery design-only. The historical attempt lacks independent proof of the executing build and storage continuity. See [eligibility](PRE_DISPATCH_CLOSURE.md).

@@ -141,11 +141,12 @@ async function read(path: string, signed: boolean) {
     await file.close();
   }
 }
-function fileProvider(path: string): SigningProvider {
+export function fileProvider(path: string): SigningProvider {
   return {
     readSigned: async () => (await read(path, true)).replace(/\r?\n$/, ''),
   };
 }
+export const readPrepared = (path: string) => read(path, false);
 function output(
   io: CliIO,
   json: boolean,

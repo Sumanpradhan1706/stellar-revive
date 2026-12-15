@@ -34,16 +34,20 @@ export interface LifecycleTransport {
 }
 
 // A wall-clock timer also bounds injected transports which ignore cancellation.
-async function bounded<T>(operation: (signal: AbortSignal) => Promise<T>) {
+export class DeadlineError extends Error {}
+export async function bounded<T>(
+  operation: (signal: AbortSignal) => Promise<T>,
+  milliseconds = 2000,
+) {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
-          reject(new Error('Deadline'));
+          reject(new DeadlineError('Deadline'));
           controller.abort();
-        }, 2000);
+        }, milliseconds);
       }),
       operation(controller.signal),
     ]);

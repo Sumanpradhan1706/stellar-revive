@@ -1,0 +1,268 @@
+import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import { uniqueJson } from './bindings.js';
+import {
+  artifactDigest,
+  intentSchema,
+  validateIntent,
+  type TransactionAdapter,
+  type PreparedTransaction,
+  type SourceEvidence,
+} from './transactions.js';
+
+const hex = z.string().regex(/^[a-f0-9]{64}$/);
+const positive = z.number().int().positive().max(4294967295);
+const diagnosticSchema = z.strictObject({
+  stage: z.enum([
+    'authorization',
+    'initial-inspection',
+    'reservation',
+    'final-inspection',
+    'uncertainty',
+    'dispatch-check',
+  ]),
+  reason: z.enum([
+    'network-identity-mismatch',
+    'rpc-unavailable',
+    'rpc-timeout',
+    'invalid-rpc-response',
+    'ledger-transition',
+    'ledger-regression',
+    'header-integrity',
+    'source-unavailable',
+    'source-freshness',
+    'source-sequence',
+    'source-authorization',
+    'balance-reserve',
+    'destination-unknown',
+    'destination-present',
+    'source-reserved',
+    'reservation-integrity',
+    'journal-publication',
+    'authorization-expired',
+    'internal-validation',
+  ]),
+});
+export const diagnosticReason = diagnosticSchema.shape.reason;
+export type Diagnostic = z.infer<typeof diagnosticSchema>;
+const v1 = z.strictObject({
+  version: z.literal(1),
+  id: z.uuid(),
+  intent: intentSchema,
+  hash: hex,
+  digest: hex,
+  signedDigest: hex,
+  sequence: z.string().regex(/^[1-9][0-9]{0,18}$/),
+  minTime: positive,
+  maxTime: positive,
+  observedLedger: positive,
+  closeTime: positive,
+  createdAt: positive,
+  updatedAt: positive,
+  previous: hex.nullable(),
+  state: z.enum([
+    'reserved',
+    'submission-uncertain',
+    'pending-confirmation',
+    'unresolved',
+    'blocked',
+    'confirmed-success',
+    'confirmed-failure',
+  ]),
+  ledger: positive.nullable(),
+  includedAt: positive.nullable(),
+});
+const schema = z.discriminatedUnion('version', [
+  v1,
+  v1.extend({
+    version: z.literal(2),
+    state: z.literal('blocked'),
+    diagnostic: diagnosticSchema.refine(
+      ({ stage }) =>
+        stage === 'final-inspection' ||
+        stage === 'uncertainty' ||
+        stage === 'reservation',
+    ),
+  }),
+]);
+export type TransactionAttempt = z.infer<typeof schema>;
+export type AttemptState = TransactionAttempt['state'];
+export type Snapshot = { record: TransactionAttempt; token: string };
+export interface Journal {
+  latest: (address: string) => Promise<Snapshot | undefined>;
+  find: (hash: string) => Promise<Snapshot | undefined>;
+  append: (
+    previous: Snapshot | undefined,
+    record: TransactionAttempt,
+  ) => Promise<Snapshot>;
+  verify: (snapshot: Snapshot) => Promise<void>;
+}
+export const terminal = (state: AttemptState) =>
+  state === 'confirmed-success' || state === 'confirmed-failure';
+export const clockSeconds = () => Math.floor(Date.now() / 1000);
+export function checksum(a: TransactionAttempt) {
+  return artifactDigest(JSON.stringify(schema.parse(a)));
+}
+function requireValid(ok: unknown): asserts ok {
+  if (!ok) throw new Error('Invalid attempt history.');
+}
+const outcomes: AttemptState[] = ['confirmed-success', 'confirmed-failure'];
+const next: Record<AttemptState, AttemptState[]> = {
+  reserved: ['submission-uncertain', 'blocked'],
+  'submission-uncertain': ['pending-confirmation', 'unresolved', ...outcomes],
+  'pending-confirmation': ['unresolved', ...outcomes],
+  unresolved: outcomes,
+  blocked: [],
+  'confirmed-success': [],
+  'confirmed-failure': [],
+};
+export function encodeRecord(record: TransactionAttempt) {
+  const data = schema.parse(record);
+  return JSON.stringify({ data, checksum: checksum(data) }) + '\n';
+}
+export function decodeRecord(
+  text: string,
+  address: string,
+  prior: TransactionAttempt | undefined,
+  adapter: TransactionAdapter,
+) {
+  requireValid(Buffer.byteLength(text) <= 4096);
+  const a = schema.parse((uniqueJson(text) as { data: unknown }).data);
+  requireValid(
+    encodeRecord(a) === text &&
+      a.intent.sourceAddress === address &&
+      a.previous === (prior ? checksum(prior) : null),
+  );
+  validateIntent(a.intent, adapter.valid);
+  requireValid(
+    BigInt(a.sequence) <= 9223372036854775807n &&
+      a.maxTime === a.minTime + a.intent.validForSeconds &&
+      a.createdAt >= a.minTime &&
+      a.createdAt < a.maxTime &&
+      a.updatedAt >= a.createdAt &&
+      a.closeTime <= a.updatedAt,
+  );
+  requireValid(
+    terminal(a.state)
+      ? a.ledger !== null &&
+          a.ledger > a.observedLedger &&
+          a.includedAt !== null &&
+          a.includedAt > a.closeTime &&
+          a.includedAt >= a.minTime &&
+          a.includedAt <= a.maxTime
+      : a.ledger === null && a.includedAt === null,
+  );
+  if (a.state === 'reserved') {
+    requireValid(
+      a.createdAt === a.updatedAt && a.createdAt - a.closeTime <= 30,
+    );
+    requireValid(
+      !prior ||
+        (terminal(prior.state) &&
+          a.id !== prior.id &&
+          a.observedLedger >= prior.ledger! &&
+          (a.observedLedger === prior.ledger
+            ? a.closeTime === prior.includedAt
+            : a.closeTime > prior.includedAt!) &&
+          BigInt(a.sequence) > BigInt(prior.sequence) &&
+          a.createdAt >= prior.updatedAt),
+    );
+    const body = adapter.build({
+      intent: a.intent,
+      evidence: { sequence: String(BigInt(a.sequence) - 1n) },
+      minTime: a.minTime,
+      maxTime: a.maxTime,
+    });
+    requireValid(body.hash === a.hash);
+  } else {
+    requireValid(
+      prior &&
+        next[prior.state].includes(a.state) &&
+        a.updatedAt >= prior.updatedAt,
+    );
+    const expected =
+      a.version === 2
+        ? blockRecord(prior, a.diagnostic, a.updatedAt)
+        : transition(
+            prior,
+            a.state,
+            a.ledger,
+            a.state === 'submission-uncertain'
+              ? { ledger: a.observedLedger, closeTime: a.closeTime }
+              : undefined,
+            a.updatedAt,
+            a.includedAt,
+          );
+    requireValid(checksum(expected) === checksum(a));
+    if (a.state === 'submission-uncertain')
+      requireValid(
+        a.updatedAt < a.maxTime &&
+          a.updatedAt - a.closeTime <= 30 &&
+          a.observedLedger >= prior.observedLedger &&
+          (a.observedLedger === prior.observedLedger
+            ? a.closeTime === prior.closeTime
+            : a.closeTime > prior.closeTime),
+      );
+  }
+  return a;
+}
+export function reserveRecord(
+  p: PreparedTransaction,
+  digest: string,
+  signed: string,
+  e: SourceEvidence,
+  prior?: TransactionAttempt,
+): TransactionAttempt {
+  const now = clockSeconds();
+  return schema.parse({
+    version: 1,
+    id: randomUUID(),
+    intent: p.intent,
+    hash: p.hash,
+    digest,
+    signedDigest: artifactDigest(signed),
+    sequence: String(BigInt(e.sequence) + 1n),
+    minTime: p.minTime,
+    maxTime: p.maxTime,
+    observedLedger: e.ledger,
+    closeTime: e.closeTime,
+    createdAt: now,
+    updatedAt: now,
+    previous: prior ? checksum(prior) : null,
+    state: 'reserved',
+    ledger: null,
+    includedAt: null,
+  });
+}
+export function transition(
+  prior: TransactionAttempt,
+  state: AttemptState,
+  ledger: number | null = null,
+  fresh?: { ledger: number; closeTime: number },
+  updatedAt = clockSeconds(),
+  includedAt: number | null = null,
+): TransactionAttempt {
+  requireValid(prior.version === 1 && next[prior.state].includes(state));
+  return {
+    ...prior,
+    previous: checksum(prior),
+    state,
+    ledger,
+    includedAt,
+    observedLedger: fresh?.ledger ?? prior.observedLedger,
+    closeTime: fresh?.closeTime ?? prior.closeTime,
+    updatedAt,
+  };
+}
+
+export function blockRecord(
+  prior: TransactionAttempt,
+  diagnostic: Diagnostic,
+  updatedAt = clockSeconds(),
+): TransactionAttempt {
+  return schema.parse({
+    ...transition(prior, 'blocked', null, undefined, updatedAt),
+    version: 2,
+    diagnostic,
+  });
+}
