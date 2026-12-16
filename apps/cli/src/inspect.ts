@@ -61,19 +61,26 @@ export async function inspect(
         'Project: ' + report.project,
         'Network: ' + report.network,
         'Mode: ' + report.mode,
-        ...report.resources.map(
-          (r) =>
-            r.id +
-            ' | ' +
-            r.state +
-            ' | ' +
-            r.reason +
-            ' | ' +
-            r.recommendation +
-            (r.blockedBy.length
-              ? ' | blocked by ' + r.blockedBy.join(', ')
-              : ''),
-        ),
+        ...report.resources.map((r) => {
+          const parts: string[] = [r.id, r.state, r.reason, r.recommendation];
+          if ('code' in r)
+            parts.push(`${r.code} (${r.assetType}) issuer ${r.issuer}`);
+          if ('holder' in r) parts.push('holder ' + r.holder);
+          if ('ledger' in r) parts.push('ledger ' + r.ledger);
+          if ('observedState' in r)
+            parts.push('line observed ' + r.observedState);
+          if ('balance' in r)
+            parts.push(
+              `balance ${r.balance} / limit ${r.limit} (10^-7 units)`,
+              `liabilities buy ${r.buyingLiabilities} sell ${r.sellingLiabilities}`,
+              `flags ${r.flags}, clawback ${r.clawbackEnabled ? 'enabled' : 'disabled'}`,
+              'last modified ' + r.lastModifiedLedgerSeq,
+              'sponsorship ' + r.sponsorship,
+            );
+          if (r.blockedBy.length)
+            parts.push('blocked by ' + r.blockedBy.join(', '));
+          return parts.join(' | ');
+        }),
         'Summary: ' +
           Object.entries(report.summary)
             .map(([k, v]) => k + '=' + v)

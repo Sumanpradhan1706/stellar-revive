@@ -4,9 +4,11 @@ import { uniqueJson } from './bindings.js';
 import {
   artifactDigest,
   intentSchema,
+  changeIntentSchema,
+  validateChangeIntent,
   validateIntent,
   type TransactionAdapter,
-  type PreparedTransaction,
+  type GuardedTransaction,
   type SourceEvidence,
 } from './transactions.js';
 
@@ -30,6 +32,10 @@ const diagnosticSchema = z.strictObject({
     'ledger-regression',
     'header-integrity',
     'source-unavailable',
+    'issuer-unavailable',
+    'issuer-policy',
+    'trustline-present',
+    'trustline-limit-conflict',
     'source-freshness',
     'source-sequence',
     'source-authorization',
@@ -72,19 +78,31 @@ const v1 = z.strictObject({
   ledger: positive.nullable(),
   includedAt: positive.nullable(),
 });
-const schema = z.discriminatedUnion('version', [
-  v1,
-  v1.extend({
-    version: z.literal(2),
-    state: z.literal('blocked'),
-    diagnostic: diagnosticSchema.refine(
-      ({ stage }) =>
-        stage === 'final-inspection' ||
-        stage === 'uncertainty' ||
-        stage === 'reservation',
-    ),
-  }),
-]);
+const blockDiagnostic = diagnosticSchema.refine(
+  ({ stage }) =>
+    stage === 'final-inspection' ||
+    stage === 'uncertainty' ||
+    stage === 'reservation',
+);
+const schema = z
+  .discriminatedUnion('version', [
+    v1,
+    v1.extend({
+      version: z.literal(2),
+      state: z.literal('blocked'),
+      diagnostic: blockDiagnostic,
+    }),
+    v1.extend({
+      version: z.literal(3),
+      intent: changeIntentSchema,
+      diagnostic: blockDiagnostic.optional(),
+    }),
+  ])
+  .refine(
+    (a) =>
+      a.version !== 3 ||
+      (a.state === 'blocked') === (a.diagnostic !== undefined),
+  );
 export type TransactionAttempt = z.infer<typeof schema>;
 export type AttemptState = TransactionAttempt['state'];
 export type Snapshot = { record: TransactionAttempt; token: string };
@@ -133,7 +151,8 @@ export function decodeRecord(
       a.intent.sourceAddress === address &&
       a.previous === (prior ? checksum(prior) : null),
   );
-  validateIntent(a.intent, adapter.valid);
+  if (a.version === 3) validateChangeIntent(a.intent, adapter.valid);
+  else validateIntent(a.intent, adapter.valid);
   requireValid(
     BigInt(a.sequence) <= 9223372036854775807n &&
       a.maxTime === a.minTime + a.intent.validForSeconds &&
@@ -181,7 +200,7 @@ export function decodeRecord(
         a.updatedAt >= prior.updatedAt,
     );
     const expected =
-      a.version === 2
+      a.version !== 1 && a.diagnostic
         ? blockRecord(prior, a.diagnostic, a.updatedAt)
         : transition(
             prior,
@@ -207,7 +226,7 @@ export function decodeRecord(
   return a;
 }
 export function reserveRecord(
-  p: PreparedTransaction,
+  p: GuardedTransaction,
   digest: string,
   signed: string,
   e: SourceEvidence,
@@ -215,7 +234,7 @@ export function reserveRecord(
 ): TransactionAttempt {
   const now = clockSeconds();
   return schema.parse({
-    version: 1,
+    version: p.version === 2 ? 3 : 1,
     id: randomUUID(),
     intent: p.intent,
     hash: p.hash,
@@ -242,7 +261,7 @@ export function transition(
   updatedAt = clockSeconds(),
   includedAt: number | null = null,
 ): TransactionAttempt {
-  requireValid(prior.version === 1 && next[prior.state].includes(state));
+  requireValid(prior.version !== 2 && next[prior.state].includes(state));
   return {
     ...prior,
     previous: checksum(prior),
@@ -262,7 +281,7 @@ export function blockRecord(
 ): TransactionAttempt {
   return schema.parse({
     ...transition(prior, 'blocked', null, undefined, updatedAt),
-    version: 2,
+    version: prior.version === 3 ? 3 : 2,
     diagnostic,
   });
 }

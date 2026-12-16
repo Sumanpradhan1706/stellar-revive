@@ -14,7 +14,9 @@ The SDK bounds the underlying HTTP request; an application deadline also bounds 
 
 ## Read-only inspection
 
-The CLI loads the offline plan, reads a bounded public bindings file and injects the adapter into core. Core validates mappings using an injected checksum predicate. With no mappings, it skips RPC entirely. Otherwise the adapter checks Testnet identity before one bounded ledger query and returns results keyed by public address. Core associates the evidence with logical IDs. Pure reconciliation follows the existing plan order and tracks unresolved direct dependencies. The CLI renders the report and maps failures to exit codes.
+The CLI loads the offline plan, reads a bounded public bindings file and injects the adapter into core. Core validates mappings using an injected checksum predicate. With no mappings, it skips RPC entirely. Otherwise the adapter checks Testnet identity before the account batch and again before an eligible trustline batch. Both use the same bounded ledger reader. Each batch has at most 100 keys. Account results are keyed by public address. Trustline results carry the logical ID and verified holder, code, issuer and representation.
+
+The planner resolves [classic identities](ASSETS_AND_TRUSTLINES.md) from validated public bindings. Trustline results must match those identities and both prerequisite ledgers. Conflicting heights produce unknown status with the independently observed state and height. This makes no atomic snapshot or issuance claim. Core associates the evidence with logical IDs. Pure reconciliation follows the existing plan order and tracks unresolved direct dependencies. The CLI renders the report and maps failures to exit codes.
 
 The adapter and core share a structural TypeScript interface through the CLI. Neither package imports the other. Doctor, inspection, provisioning and the transaction commands load the adapter at runtime. See [inspection](RESOURCE_INSPECTION.md) and [reconciliation](RECONCILIATION.md).
 
@@ -44,3 +46,11 @@ Each observation asks for both account keys at once. The returned ledger must ma
 ### SR-004B-R1
 
 The trusted adapter identifies a one-ledger advance only after decoding the paired account response and validating the independent header. Its local error classifier supplies structured evidence to core. An arbitrary thrown message cannot enable reacquisition. Core checks policy, timing and continuity, controls a single shared read budget and never passes a split sample to reservation or dispatch. The CLI prints the same bounded fields in human and JSON reports. [Closure](PRE_DISPATCH_CLOSURE.md) remains outside the executable state machine.
+
+## SR-004C
+
+The v1 planner resolves one asset by exact code and classic issuer address. Adding a holder identifies a trustline. Inspection, selection and submission share this resolution. Inspection remains advisory. The CLI passes an explicit limit to core only for a selected ChangeTrust.
+
+Core validates a versioned intent, operation-specific evidence and the common fee, time and holder policy. The adapter encodes one SDK operation and round-trips the canonical envelope. The verifier rebuilds either supported artifact. The original SR-004A controlled lifecycle remains CreateAccount-only.
+
+For [ChangeTrust](TRUSTLINE_CREATION.md), the adapter reads holder, issuer and line together before checking the header. The issuer must exist and the line must be absent. Core uses the existing reservation, dispatch and reconciliation functions for either operation. The adapter checks the result union against the signed operation type. A separate observation reports subsequent line state without affecting confirmed history.

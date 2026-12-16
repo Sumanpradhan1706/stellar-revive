@@ -1,8 +1,14 @@
 # External Testnet signing
 
-SR-004A supports one classic CreateAccount operation. Preparation reads Testnet and writes a local unsigned file. Verification runs offline. Neither command sends a transaction or contacts Friendbot.
+Each artifact contains one classic operation. CreateAccount remains the default. For [ChangeTrust](TRUSTLINE_CREATION.md), select `--operation change-trust --source customer --asset shopusd --limit 100.25` in place of the account creation selectors. Preparation reads Testnet and writes a local unsigned file. Verification runs offline. Neither command sends a transaction or contacts Friendbot.
 
-## Prepare and review
+## ChangeTrust artifact v2
+
+The holder signs. A v2 artifact records Testnet, project, holder, logical asset and issuer, both addresses, exact code and representation, positive limit in ten-millionths, maximum fee, lifetime and bounds. Evidence includes the source sequence before increment, holder policy, issuer flags, header hash and observed absence. The next sequence is fixed by the observed sequence plus one. The original digest covers every byte. The Testnet signature covers the transaction, including the line and limit, and cannot authenticate off-chain metadata. The issuer may require separate authorization before the line can receive assets.
+
+The verifier rebuilds the expected artifact, requires canonical bytes and an exact transaction body, and checks one master signature against the Testnet hash. Both operations use a v1 Stellar envelope. Artifact and journal versions are independent. No live ChangeTrust signer interoperability has been demonstrated.
+
+## Prepare and review CreateAccount
 
 Build with `node node_modules/pnpm/bin/pnpm.cjs build`. These commands illustrate the interface for a trusted Git checkout with existing disposable public bindings. To reproduce the controlled demonstration without any network access or signer, use [the verification test](VERIFICATION.md).
 
@@ -40,4 +46,4 @@ An owner-approved tool must support classic Testnet v1 XDR, the original source 
 
 [Stellar's Lab and Freighter example](https://developers.stellar.org/docs/build/guides/freighter/sign-soroban-xdrs) demonstrates returning signed Soroban XDR to Lab. It does not establish compatibility with this classic CreateAccount workflow or the owner's identity. No wallet was installed or tested. Stop if the tool can only sign and broadcast together. Use offline verification before the separate [submission preview](ACCOUNT_CREATION.md).
 
-The [Freighter API implementation](https://github.com/stellar/freighter/blob/master/@stellar/freighter-api/src/signTransaction.ts) accepts transaction XDR with a network passphrase and requested address, and returns signed XDR and a signer address. That interface supports a Testnet sign-only integration in principle. For any new signing tool the owner must independently confirm that the selected tool controls the existing source, accepts classic CreateAccount XDR, preserves every body byte, returns exactly one valid master signature and never broadcasts automatically. The owner demonstrated sign-only transfer through Stellar Lab and independent verification in SR-004B. Freighter compatibility remains unverified.
+The [Freighter API implementation](https://github.com/stellar/freighter/blob/master/@stellar/freighter-api/src/signTransaction.ts) accepts transaction XDR with a network passphrase and requested address, and returns signed XDR and a signer address. That interface supports a Testnet sign-only integration in principle. For any new signing tool the owner must independently confirm that the selected tool controls the existing source, accepts the requested classic operation in XDR, preserves every body byte, returns exactly one valid master signature and never broadcasts automatically. The owner demonstrated sign-only transfer through Stellar Lab and independent verification in SR-004B. Freighter compatibility remains unverified.

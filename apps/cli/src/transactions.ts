@@ -8,10 +8,13 @@ import {
   loadPlan,
   transactionIntent,
   prepareTransaction,
-  verifyTransaction,
+  verifyPrepared,
+  prepareChangeTrust,
+  changeTrustIntent,
+  trustlineQuery,
   type TransactionAdapter,
   type SigningProvider,
-  type PreparedTransaction,
+  type GuardedTransaction,
 } from '@stellar-revive/core';
 import type { Command } from 'commander';
 import type { CliIO } from './cli.js';
@@ -151,13 +154,19 @@ function output(
   io: CliIO,
   json: boolean,
   state: 'prepared' | 'signed-verified',
-  artifact: PreparedTransaction,
+  artifact: GuardedTransaction,
   digest: string,
 ) {
   const { intent, evidence, hash, minTime, maxTime } = artifact;
   const report = {
     state,
     intent,
+    ...(artifact.version === 2
+      ? {
+          issuerFlags: artifact.evidence.issuerFlags,
+          issuerApprovalRequired: Boolean(artifact.evidence.issuerFlags & 1),
+        }
+      : {}),
     ledger: evidence.ledger,
     nextSequence: String(BigInt(evidence.sequence) + 1n),
     minTime,
@@ -170,16 +179,35 @@ function output(
     json
       ? JSON.stringify(report) + '\n'
       : [
-          'Testnet CreateAccount | ' + state + ' | ' + intent.project,
+          'Testnet ' +
+            intent.operation +
+            ' | ' +
+            state +
+            ' | ' +
+            intent.project,
           'Source: ' + intent.source + ' ' + intent.sourceAddress,
-          'Destination: ' +
-            intent.destination +
-            ' ' +
-            intent.destinationAddress,
-          'Starting stroops: ' +
-            intent.startingStroops +
-            ' | Max fee stroops: ' +
-            intent.maxFeeStroops,
+          ...(intent.operation === 'CreateAccount'
+            ? [
+                'Destination: ' +
+                  intent.destination +
+                  ' ' +
+                  intent.destinationAddress,
+                'Starting stroops: ' +
+                  intent.startingStroops +
+                  ' | Max fee stroops: ' +
+                  intent.maxFeeStroops,
+              ]
+            : [
+                'Asset: ' + intent.code + ' | Issuer: ' + intent.issuerAddress,
+                'Limit (10^-7 units): ' +
+                  intent.limitUnits +
+                  ' | Max fee stroops: ' +
+                  intent.maxFeeStroops,
+                'Issuer flags: ' +
+                  report.issuerFlags +
+                  ' | Approval required: ' +
+                  report.issuerApprovalRequired,
+              ]),
           'Next sequence: ' +
             report.nextSequence +
             ' | Ledger: ' +
@@ -208,13 +236,24 @@ export function transactionCommands(
   program
     .command('prepare-transaction')
     .description(
-      'Prepare unsigned Testnet CreateAccount XDR using read-only evidence.',
+      'Prepare unsigned Testnet CreateAccount or ChangeTrust XDR from read-only evidence.',
     )
     .argument('<blueprint>')
     .requiredOption('--bindings <path>', 'Public bindings', once)
     .requiredOption('--source <name>', 'Declared source', once)
-    .requiredOption('--destination <name>', 'Declared destination', once)
-    .requiredOption('--starting-balance <xlm>', 'Exact test XLM', once)
+    .option(
+      '--operation <operation>',
+      'create-account (default) or change-trust',
+      once,
+    )
+    .option('--asset <name>', 'Declared asset for change-trust', once)
+    .option(
+      '--limit <amount>',
+      'Explicit positive decimal asset limit for change-trust',
+      once,
+    )
+    .option('--destination <name>', 'Declared destination', once)
+    .option('--starting-balance <xlm>', 'Exact test XLM', once)
     .requiredOption('--max-fee-stroops <fee>', 'Maximum fee in stroops', once)
     .requiredOption('--valid-for-seconds <seconds>', '30 to 300 seconds', once)
     .requiredOption(
@@ -229,8 +268,11 @@ export function transactionCommands(
         opts: {
           bindings: string;
           source: string;
-          destination: string;
-          startingBalance: string;
+          operation?: string;
+          asset?: string;
+          limit?: string;
+          destination?: string;
+          startingBalance?: string;
           maxFeeStroops: string;
           validForSeconds: string;
           out: string;
@@ -247,18 +289,42 @@ export function transactionCommands(
             startingBalance,
             maxFeeStroops,
           } = opts;
-          const intent = transactionIntent(
-            await loadPlan(file),
-            await readBindings(opts.bindings),
-            {
-              source: logicalSource,
-              destination,
-              startingBalance,
-              maxFeeStroops,
-              validForSeconds: Number(opts.validForSeconds),
-            },
-            a.valid,
-          );
+          const plan = await loadPlan(file);
+          const bindings = await readBindings(opts.bindings);
+          const common = {
+            source: logicalSource,
+            maxFeeStroops,
+            validForSeconds: Number(opts.validForSeconds),
+          };
+          const mode = opts.operation ?? 'create-account';
+          let intent;
+          if (
+            mode === 'change-trust' &&
+            opts.asset &&
+            opts.limit &&
+            destination === undefined &&
+            startingBalance === undefined
+          )
+            intent = changeTrustIntent(
+              plan,
+              bindings,
+              { ...common, asset: opts.asset, limit: opts.limit },
+              a.valid,
+            );
+          else if (
+            mode === 'create-account' &&
+            destination &&
+            startingBalance &&
+            opts.asset === undefined &&
+            opts.limit === undefined
+          )
+            intent = transactionIntent(
+              plan,
+              bindings,
+              { ...common, destination, startingBalance },
+              a.valid,
+            );
+          else throw new Error();
           const path = opts.out;
           const parent = await localPath(path, '.prepared.json', true);
           if (
@@ -268,8 +334,24 @@ export function transactionCommands(
             })
           )
             throw new Error();
-          const evidence = await (injected ?? a.source)(intent.sourceAddress);
-          const prepared = prepareTransaction(intent, evidence, now(), a);
+          const prepared =
+            intent.operation === 'ChangeTrust'
+              ? prepareChangeTrust(
+                  intent,
+                  injected
+                    ? await injected(intent.sourceAddress)
+                    : await (
+                        await import('@stellar-revive/stellar-adapter')
+                      ).trustEvidence(trustlineQuery(intent)),
+                  now(),
+                  a,
+                )
+              : prepareTransaction(
+                  intent,
+                  await (injected ?? a.source)(intent.sourceAddress),
+                  now(),
+                  a,
+                );
           const source = JSON.stringify(prepared) + '\n';
           await publish(path, parent, source);
           output(io, opts.json, 'prepared', prepared, artifactDigest(source));
@@ -297,7 +379,7 @@ export function transactionCommands(
           if (artifactDigest(source) !== opts.digest) throw new Error();
           const a = await adapter();
           const signed = await fileProvider(opts.signed).readSigned();
-          const verified = verifyTransaction(
+          const verified = verifyPrepared(
             source,
             opts.digest,
             signed,

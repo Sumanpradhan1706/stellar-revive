@@ -74,3 +74,18 @@ All local checks passed with 50 deterministic tests. Live Testnet identity and h
 - Reject broad transport retries and mixed ledger evidence. Only an authenticated Testnet endpoint reporting a validated one-ledger advance permits a complete fresh read. Both inspection stages share two extra reads and 24 seconds. Write attempts remain single-use.
 - Add v2 only for newly diagnosed blocks. Rewriting v1 would invalidate prior checksums and erase the distinction between observation and inference. The block remains absorbing.
 - Keep recovery design-only. The historical attempt lacks independent proof of the executing build and storage continuity. See [eligibility](PRE_DISPATCH_CLOSURE.md).
+
+## SR-004C-1
+
+- Resolve the v1 asset code and issuer at inspection time. Keep the offline plan stable. An asset identity can satisfy a dependency when the issuer is present, without counting the definition as an issued asset.
+- Use separate bounded account and trustline batches so a rejected line response leaves validated account evidence intact. Require matching heights before giving actionable line advice. This costs a second identity check and can return incomplete results across a ledger close.
+- Reconstruct the ledger key from returned XDR. Recheck the public tuple in core to reject evidence reused across binding changes. Keep exact amounts as decimal strings of ten-millionths. The v1 blueprint has no desired limit.
+- Keep inspection read-only. No advisory recommendation authorizes execution.
+
+## SR-004C-2 and SR-004C-3
+
+- Keep blueprint v1 and the default CreateAccount selectors. Require an explicit positive decimal limit with `--operation change-trust`. An SDK default maximum could authorize more exposure than intended.
+- Bind the exact tuple, issuer flags and header to the v2 preparation. Pin source authority and issuer policy at submission. Require a third base reserve and reject encumbered holders. Never generalize the fee and balance rules into a weaker common minimum.
+- Use the existing sequence coordinator and one v3 journal shape for all ChangeTrust states. A second operation-specific lock could admit two conflicting transactions. Existing v1 and v2 checksums remain stable.
+- Separate transaction attribution from subsequent line evidence. An exact operation result can survive a later change in the limit or authorization. The protocol permits updates, so require exclusive holder control even after checking absence twice.
+- Decode the optional RPC ledger extension separately from the SDK data union. Preserve unavailable sponsorship when the extension is missing.

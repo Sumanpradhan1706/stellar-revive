@@ -16,12 +16,20 @@ import {
   AuthorizationExpired,
   SourceValidationError,
   validateSource,
-  verifyTransaction,
+  validateChangeSource,
+  trustlineQuery,
+  type ChangeIntent,
+  verifyPrepared,
   type TransactionAdapter,
-  type PreparedTransaction,
+  type GuardedTransaction,
   type SourceEvidence,
 } from './transactions.js';
-import type { ProvisioningPlan } from './planner.js';
+import { checkedLine, type AccountInspector } from './inspection.js';
+import {
+  resolveClassic,
+  type TrustlineQuery,
+  type ProvisioningPlan,
+} from './planner.js';
 import { parseBindings } from './bindings.js';
 import { bounded, DeadlineError } from './lifecycle.js';
 
@@ -51,24 +59,29 @@ type Pair = {
   };
 };
 export interface CreationServices {
-  observationFailure?: (
-    error: unknown,
-  ) =>
-    { reason: Diagnostic['reason']; advanced?: Pair | undefined } | undefined;
+  observationFailure?: (error: unknown) =>
+    | {
+        reason: Diagnostic['reason'];
+        advanced?: Pair | undefined;
+        observedLimit?: string;
+      }
+    | undefined;
 
   adapter: TransactionAdapter;
   journal: Journal;
+  trustlines?: NonNullable<AccountInspector['trustlines']>;
   observe: (
     source: string,
     destination: string,
     signal?: AbortSignal,
+    query?: TrustlineQuery,
   ) => Promise<Pair>;
   destination: (
     address: string,
     signal?: AbortSignal,
   ) => Promise<{ state: 'present' | 'absent'; ledger: number }>;
   dispatch: (
-    p: PreparedTransaction,
+    p: GuardedTransaction,
     signed: string,
     approval: Approval,
     record: TransactionAttempt,
@@ -100,6 +113,20 @@ export interface CreationReport {
   reason?: Diagnostic['reason'] | 'unknown-historical-cause';
   diagnosticPublication?: 'unconfirmed';
   acknowledgement?: string;
+  lineState?: 'present' | 'absent' | 'unknown';
+  lineLedger?: number;
+  lineAuthorized?: boolean;
+  observedLimitUnits?: string;
+  operation?: 'ChangeTrust';
+  holder?: string;
+  issuer?: string;
+  code?: string;
+  assetType?: ChangeIntent['assetType'];
+  limitUnits?: string;
+  issuerFlags?: number;
+  maxFeeStroops?: string;
+  maxTime?: number;
+  sequence?: string;
 }
 type Reason = Diagnostic['reason'];
 class GuardFailure extends Error {
@@ -133,21 +160,17 @@ async function journalStep<T>(
   }
 }
 function blockedInfo(a: TransactionAttempt) {
-  if (a.version === 2) return a.diagnostic;
+  if (a.version !== 1 && a.diagnostic) return a.diagnostic;
   if (a.state === 'blocked')
     return { stage: 'historical', reason: 'unknown-historical-cause' } as const;
   return {};
 }
-function validWindow(p: PreparedTransaction) {
+function validWindow(p: GuardedTransaction) {
   const now = clockSeconds();
   check(now >= p.minTime);
   check(now < p.maxTime, 'authorization-expired');
 }
-function authorized(
-  approval: Approval,
-  p: PreparedTransaction,
-  digest: string,
-) {
+function authorized(approval: Approval, p: GuardedTransaction, digest: string) {
   check(
     plainFields(approval, ['network', 'submit', 'hash', 'digest']) &&
       approval.submit === true &&
@@ -157,11 +180,19 @@ function authorized(
   );
 }
 function current(
-  p: PreparedTransaction,
+  p: GuardedTransaction,
   value: unknown,
   adapter: TransactionAdapter,
 ) {
-  const e = validateSource(p.intent, value, clockSeconds(), adapter);
+  const e =
+    p.version === 2
+      ? validateChangeSource(p.intent, value, clockSeconds(), adapter)
+      : validateSource(p.intent, value, clockSeconds(), adapter);
+  if (p.version === 2)
+    check(
+      'issuerFlags' in e && e.issuerFlags === p.evidence.issuerFlags,
+      'issuer-policy',
+    );
   check(e.sequence === p.evidence.sequence, 'source-sequence');
   for (const field of ['masterWeight', 'low', 'medium'] as const)
     check(e[field] === p.evidence[field], 'source-authorization');
@@ -188,17 +219,22 @@ function continuity(prior: Anchor, head: Anchor, parent: string | undefined) {
   }
 }
 async function inspect(
-  p: PreparedTransaction,
+  p: GuardedTransaction,
   s: CreationServices,
   budget: Budget,
   previous?: { e: SourceEvidence; headerHash: string | undefined },
 ) {
-  const { sourceAddress, destinationAddress } = p.intent;
+  const { sourceAddress } = p.intent;
+  const destinationAddress =
+    p.version === 2 ? p.intent.issuerAddress : p.intent.destinationAddress;
+  const query = p.version === 2 ? trustlineQuery(p.intent) : undefined;
   const prior = previous?.e ?? p.evidence;
   let anchor: Anchor = {
     ledger: prior.ledger,
     time: prior.closeTime,
-    hash: previous?.headerHash,
+    hash:
+      previous?.headerHash ??
+      (p.version === 2 ? p.evidence.headerHash : undefined),
   };
   for (;;) {
     validWindow(p);
@@ -208,13 +244,19 @@ async function inspect(
     let advanced = false;
     try {
       pair = await bounded(
-        (signal) => s.observe(sourceAddress, destinationAddress, signal),
+        (signal) => s.observe(sourceAddress, destinationAddress, signal, query),
         Math.ceil(left),
       );
     } catch (error) {
       validWindow(p);
       const problem = s.observationFailure?.(error);
       if (!problem) throw error;
+      if (
+        p.version === 2 &&
+        problem.reason === 'trustline-present' &&
+        problem.observedLimit !== p.intent.limitUnits
+      )
+        throw new GuardFailure('trustline-limit-conflict');
       if (problem.reason !== 'ledger-transition')
         throw new GuardFailure(problem.reason);
       check(problem.advanced);
@@ -223,24 +265,37 @@ async function inspect(
     }
     validWindow(p);
     check(performance.now() < budget.deadline, 'rpc-timeout');
-    const present = pair.destination.state === 'present';
+    const present = p.version === 1 && pair.destination.state === 'present';
     // A coherent positive observation is only a no-write report.
     const e =
-      present && !advanced
+      p.version === 1 && present && !advanced
         ? validateSource(p.intent, pair.source, clockSeconds(), s.adapter)
         : current(p, pair.source, s.adapter);
     check(
       pair.destination.address === destinationAddress &&
         pair.destination.ledger === e.ledger &&
-        (present || pair.destination.state === 'absent'),
+        (p.version === 2
+          ? pair.destination.state === 'present'
+          : present || pair.destination.state === 'absent'),
       'destination-unknown',
     );
+    if (p.version === 2) {
+      check(
+        'headerHash' in e && e.headerHash === pair.headerHash,
+        'header-integrity',
+      );
+    }
     check(e.ledger >= anchor.ledger, 'ledger-regression');
     if (e.ledger === prior.ledger) {
       // In a split observation the timestamp belongs to the newer header.
       check(
-        JSON.stringify({ ...e, closeTime: prior.closeTime }) ===
-          JSON.stringify(prior) && !(present && previous),
+        JSON.stringify({
+          ...e,
+          closeTime: prior.closeTime,
+          ...(advanced && 'headerHash' in prior
+            ? { headerHash: prior.headerHash }
+            : {}),
+        }) === JSON.stringify(prior) && !(present && previous),
         'header-integrity',
       );
     }
@@ -263,6 +318,79 @@ async function inspect(
   }
 }
 
+async function readLine(i: ChangeIntent, s: CreationServices) {
+  const lookup = s.trustlines;
+  check(lookup);
+  const q = trustlineQuery(i);
+  const results = await bounded(
+    (signal) => lookup('testnet', [q], signal),
+    16000,
+  );
+  check(results.size === 1);
+  const r = checkedLine(q, results.get(q.id));
+  check(r.state !== 'unknown');
+  return r;
+}
+
+type LineRead = Awaited<ReturnType<typeof readLine>>;
+// A present entry must have changed since its last verified absence. Reusing
+// the same modification height also requires the same decoded line.
+function consistentLine(current: LineRead, absentAt: number, prior?: LineRead) {
+  if (current.state === 'present' && current.lastModifiedLedgerSeq <= absentAt)
+    return false;
+  if (!prior) return true;
+  if (current.ledger < prior.ledger) return false;
+  if (current.ledger === prior.ledger)
+    return JSON.stringify(current) === JSON.stringify(prior);
+  if (
+    current.state === 'absent' ||
+    current.lastModifiedLedgerSeq > prior.ledger
+  )
+    return true;
+  return (
+    prior.state === 'present' &&
+    JSON.stringify({ ...current, ledger: prior.ledger }) ===
+      JSON.stringify(prior)
+  );
+}
+// Confirmation and subsequent physical observations have separate evidence.
+async function followUp(
+  a: TransactionAttempt,
+  s: CreationServices,
+  ledger: number,
+  prior?: LineRead,
+) {
+  if (a.version !== 3) return {};
+  try {
+    const r = await readLine(a.intent, s);
+    check(r.ledger >= ledger && consistentLine(r, a.observedLedger, prior));
+    return {
+      lineState: r.state,
+      lineLedger: r.ledger,
+      ...(r.state === 'present'
+        ? { lineAuthorized: Boolean(r.flags & 1), observedLimitUnits: r.limit }
+        : {}),
+    };
+  } catch {
+    return { lineState: 'unknown' as const };
+  }
+}
+function lineDetails(i: ChangeIntent, maxTime: number, sequence: string) {
+  return {
+    operation: i.operation,
+    holder: i.sourceAddress,
+    issuer: i.issuerAddress,
+    code: i.code,
+    assetType: i.assetType,
+    limitUnits: i.limitUnits,
+    maxFeeStroops: i.maxFeeStroops,
+    maxTime,
+    sequence,
+  };
+}
+function recordedLine(a: TransactionAttempt) {
+  return a.version === 3 ? lineDetails(a.intent, a.maxTime, a.sequence) : {};
+}
 async function settle(
   snapshot: Snapshot,
   s: CreationServices,
@@ -270,9 +398,11 @@ async function settle(
   polls: number,
   destination?: string,
   readLedger?: number,
+  prior?: LineRead,
 ): Promise<CreationReport> {
   const a = snapshot.record;
   const base = {
+    ...recordedLine(a),
     hash: a.hash,
     attemptId: a.id,
     requests,
@@ -331,6 +461,9 @@ async function settle(
           state,
           exit: h.status === 'SUCCESS' ? 0 : 4,
           ledger: h.ledger,
+          ...(h.status === 'SUCCESS'
+            ? await followUp(a, s, h.latest, prior)
+            : {}),
         };
       }
       check(h.status === 'NOT_FOUND');
@@ -364,20 +497,34 @@ export async function reconcileCreation(
     if (terminal(a.state))
       return {
         ...base,
+        ...recordedLine(a),
         state: a.state,
         ledger: a.ledger!,
+        ...(a.state === 'confirmed-success'
+          ? await followUp(a, s, a.ledger!)
+          : {}),
         attemptId: a.id,
         exit: a.state === 'confirmed-success' ? 0 : 4,
       };
     if (a.state === 'reserved' || a.state === 'blocked')
       return {
         ...base,
+        ...recordedLine(a),
         ...blockedInfo(a),
         state: a.state,
         attemptId: a.id,
         exit: 3,
       };
-    // The read-only account batch verifies Testnet identity even after expiry.
+    // Each read verifies Testnet, even after the original authorization expired.
+    if (a.version === 3) {
+      const line = await readLine(a.intent, s);
+      if (
+        line.ledger < a.observedLedger ||
+        !consistentLine(line, a.observedLedger)
+      )
+        return { ...base, state: 'possible-reset', exit: 3 };
+      return await settle(snapshot, s, 0, 1, line.state, line.ledger, line);
+    }
     const d = await bounded(
       (signal) => s.destination(a.intent.destinationAddress, signal),
       16000,
@@ -399,8 +546,8 @@ export async function submitCreation(
     return { state: 'invalid-input', hash: '', requests: 0, exit: 1 };
   const { artifact, digest, signed, plan, bindings } = input;
   const verify = () =>
-    verifyTransaction(artifact, digest, signed, clockSeconds(), s.adapter);
-  let p: PreparedTransaction;
+    verifyPrepared(artifact, digest, signed, clockSeconds(), s.adapter);
+  let p: GuardedTransaction;
   try {
     check(
       [artifact, digest, signed, bindings].every((v) => typeof v === 'string'),
@@ -411,9 +558,19 @@ export async function submitCreation(
     check(
       plan.network === i.network &&
         plan.project === i.project &&
-        map.get(i.source) === i.sourceAddress &&
-        map.get(i.destination) === i.destinationAddress,
+        map.get(i.source) === i.sourceAddress,
     );
+    if (i.operation === 'ChangeTrust') {
+      const q = trustlineQuery(i);
+      const line = resolveClassic(plan, map, s.adapter.valid).lines.get(q.id);
+      check(
+        map.get(i.issuer) === q.issuer &&
+          line?.holder === q.holder &&
+          line.issuer === q.issuer &&
+          line.code === q.code &&
+          line.assetType === q.assetType,
+      );
+    } else check(map.get(i.destination) === i.destinationAddress);
     if (approval !== undefined) authorized(approval, p, digest);
   } catch (error) {
     return {
@@ -425,7 +582,20 @@ export async function submitCreation(
       exit: 1,
     };
   }
-  const base = { hash: p.hash, requests: 0 };
+  const base = {
+    hash: p.hash,
+    requests: 0,
+    ...(p.version === 2
+      ? {
+          ...lineDetails(
+            p.intent,
+            p.maxTime,
+            String(BigInt(p.evidence.sequence) + 1n),
+          ),
+          issuerFlags: p.evidence.issuerFlags,
+        }
+      : {}),
+  };
   let held: Snapshot | undefined;
   let attempted = false;
   let stage: Diagnostic['stage'] = 'initial-inspection';
@@ -472,6 +642,9 @@ export async function submitCreation(
         };
     }
     validWindow(p);
+    // Reading a long local history must not make an old preview look fresh.
+    current(p, first.e, s.adapter);
+    check(performance.now() < budget.deadline, 'rpc-timeout');
     if (!approval) {
       verify();
       return {
@@ -508,6 +681,7 @@ export async function submitCreation(
       };
     }
     check(checksum(held.record) === reservationHash, 'reservation-integrity');
+    authorized(approval, verify(), digest);
     stage = 'uncertainty';
     const uncertain = transition(
       held.record,
@@ -572,7 +746,12 @@ export async function submitCreation(
         ? { diagnosticPublication: 'unconfirmed' as const }
         : {}),
       requests: attempted ? 1 : 0,
-      state: attempted ? 'outcome-unknown' : 'safety-block',
+      state: attempted
+        ? 'outcome-unknown'
+        : diagnostic.reason === 'trustline-present' ||
+            diagnostic.reason === 'trustline-limit-conflict'
+          ? 'present-unattributed'
+          : 'safety-block',
       exit: attempted ? 3 : 2,
       ...(held ? { attemptId: held.record.id } : {}),
     };

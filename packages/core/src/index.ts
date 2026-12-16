@@ -12,6 +12,9 @@ export { BlueprintError, type Blueprint } from './schema.js';
 export {
   blueprintSchema,
   createPlan,
+  resolveClassic,
+  type ClassicAsset,
+  type TrustlineQuery,
   type Resource,
   type ProvisioningPlan,
 } from './planner.js';

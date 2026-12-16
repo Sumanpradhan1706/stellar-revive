@@ -13,7 +13,7 @@ Start with [the empty payment example](../examples/payment-demo/bindings.json).
 }
 ```
 
-To inspect a known Testnet identity, copy this document locally and add a property inside `accounts`. Use the declared logical name as the key and its existing classic public G address as the string value. Use only public identifiers you intend to share with the Testnet RPC service. Never include wallet credentials. The service receives account ledger keys, with no project name or blueprint.
+To inspect a known Testnet identity, copy this document locally and add a property inside `accounts`. Use the declared logical name as the key and its existing classic public G address as the string value. Use only public identifiers you intend to share with the Testnet RPC service. Never include wallet credentials. The service receives account keys and eligible trustline keys containing the holder, code and issuer. The project name and blueprint stay local.
 
 Use a regular UTF-8 JSON file up to 16 KiB. This accommodates all 100 allowed account mappings in compact form with 63-character names. All four fields are required. Project and network must match the plan. Only Testnet is supported. Empty and partial maps are valid. An unmapped account remains unknown.
 
