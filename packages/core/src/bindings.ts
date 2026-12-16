@@ -21,19 +21,30 @@ export function uniqueJson(source: string): unknown {
   }
   return value;
 }
+const mapping = z.custom<Record<string, unknown>>(
+  (v) => v !== null && typeof v === 'object' && !Array.isArray(v),
+);
 const document = z.strictObject({
   version: z.literal(1),
   project: z.string(),
   network: z.literal('testnet'),
-  accounts: z.custom<Record<string, unknown>>(
-    (v) => v !== null && typeof v === 'object' && !Array.isArray(v),
-  ),
+  accounts: mapping,
+  contracts: mapping.optional(),
 });
 
 export function parseBindings(
   source: string,
   plan: ProvisioningPlan,
   valid: ValidateAddress,
+) {
+  return parseInspectionBindings(source, plan, valid).accounts;
+}
+
+export function parseInspectionBindings(
+  source: string,
+  plan: ProvisioningPlan,
+  valid: ValidateAddress,
+  validContract?: ValidateAddress,
 ) {
   if (Buffer.byteLength(source) > MAX_BINDINGS_BYTES)
     throw new Error('Bindings exceed 16 KiB.');
@@ -46,7 +57,11 @@ export function parseBindings(
   const result = document.safeParse(value);
   if (!result.success)
     throw new Error(
-      'Expected only version 1, project, network testnet and an accounts object.',
+      'Expected version 1, project, network testnet, accounts and optional inspection contracts.',
+    );
+  if (!validContract && result.data.contracts)
+    throw new Error(
+      'Contract bindings are only supported by contract-aware inspection. Use account-only bindings here.',
     );
   if (
     result.data.project !== plan.project ||
@@ -71,5 +86,20 @@ export function parseBindings(
     used.add(address);
     bindings.set(name, address);
   }
-  return bindings;
+  const contracts = new Map<string, string>();
+  const names = new Set(
+    plan.steps.filter((s) => s.type === 'contract').map((s) => s.config.name),
+  );
+  for (const [name, address] of Object.entries(result.data.contracts ?? {})) {
+    if (
+      !names.has(name) ||
+      typeof address !== 'string' ||
+      !validContract?.(address) ||
+      used.has(address)
+    )
+      throw new Error('Invalid, undeclared or duplicate contract binding.');
+    used.add(address);
+    contracts.set(name, address);
+  }
+  return { accounts: bindings, contracts };
 }

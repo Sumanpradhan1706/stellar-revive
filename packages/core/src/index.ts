@@ -1,3 +1,4 @@
+export * from './artifact.js';
 import { open } from 'node:fs/promises';
 export {
   parseBindings,

@@ -72,6 +72,16 @@ node apps/cli/dist/index.js provision-account examples/payment-demo/revive.yaml 
 
 Only the explicit `--confirm-testnet-funding` option enables a request. Use a disposable owner-controlled Testnet identity. Read the [owner procedure and recovery steps](docs/ACCOUNT_PROVISIONING.md) before execution. Keep the same working directory and preserve its ignored `.revive/` records.
 
+## Soroban development
+
+SR-005 adds [a payment-record sample](docs/SOROBAN_CONTRACTS.md), [offline WASM inspection](docs/WASM_ARTIFACTS.md) and [read-only Testnet contract inspection](docs/CONTRACT_INSPECTION.md). Records are attestations without token transfers or custody. The Rust build and hosted contract tests await verification. Deployment and invocation are outside this milestone.
+
+After building the CLI and placing the release WASM as described in the sample guide, run the following from the repository root.
+
+```sh
+node apps/cli/dist/index.js inspect-artifact examples/payment-demo/revive.yaml --contract payment --json
+```
+
 ## Blueprint version 1
 
 See [the minimal example](examples/minimal/revive.yaml). Required fields are `version: 1`, `project`, `network: testnet`, and `accounts` (1–100 entries). Names are 1–63 lowercase letters/digits separated by single hyphens, beginning with a letter. Account names must be unique. Unknown fields, private-key fields, duplicate YAML keys, multiple documents, aliases and explicit tags are rejected. Files are limited to 64 KiB.

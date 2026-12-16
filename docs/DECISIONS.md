@@ -89,3 +89,10 @@ All local checks passed with 50 deterministic tests. Live Testnet identity and h
 - Use the existing sequence coordinator and one v3 journal shape for all ChangeTrust states. A second operation-specific lock could admit two conflicting transactions. Existing v1 and v2 checksums remain stable.
 - Separate transaction attribution from subsequent line evidence. An exact operation result can survive a later change in the limit or authorization. The protocol permits updates, so require exclusive holder control even after checking absence twice.
 - Decode the optional RPC ledger extension separately from the SDK data union. Preserve unavailable sponsorship when the extension is missing.
+
+## SR-005
+
+- Keep the [payment sample](SOROBAN_CONTRACTS.md) in its own locked Cargo workspace. Select a patched SDK 27 release with a matching official example lock and CLI generation. Hosted Linux provides the official release pipeline without changing Windows policies.
+- Require both principals to attest to the exact receipt. A payer alone could otherwise take arbitrary identifiers and expand persistent storage. Only the administrator sets the positive amount.
+- Preserve v1 and resolve WASM relative to the blueprint. A separate offline command makes missing artifacts explicit while planning remains independent of build state.
+- Keep optional contract bindings inspection-only. Avoid widening accepted input for authorized writes. Separate instance and code requests retain the existing 512 KiB cap and expose ledger changes. Matching bytes leave application dependencies unverified.

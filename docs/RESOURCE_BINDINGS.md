@@ -17,4 +17,6 @@ To inspect a known Testnet identity, copy this document locally and add a proper
 
 Use a regular UTF-8 JSON file up to 16 KiB. This accommodates all 100 allowed account mappings in compact form with 63-character names. All four fields are required. Project and network must match the plan. Only Testnet is supported. Empty and partial maps are valid. An unmapped account remains unknown.
 
-The parser checks JSON grammar and scans the original object tokens for duplicate decoded keys, including escaped spellings. Unknown fields, undeclared names and repeated addresses fail before any request. The Stellar adapter checks canonical G address syntax and the SDK checksum. Seeds, contracts and muxed addresses are invalid. No identity is created or persisted.
+The parser checks JSON grammar and scans the original object tokens for duplicate decoded keys, including escaped spellings. Unknown fields, undeclared names and repeated addresses fail before any request. The Stellar adapter checks canonical G address syntax and the SDK checksum. Seeds, contracts and muxed addresses are invalid account mappings. No identity is created or persisted.
+
+For `inspect`, an optional [contracts map](CONTRACT_INSPECTION.md) binds declared logical contract names to public contract C addresses. The service receives the bound instance keys and corresponding executable hashes. The same size limit covers the whole document. Omit this map entirely for provisioning and transaction commands, which retain account-only validation.

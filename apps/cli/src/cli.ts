@@ -2,7 +2,7 @@ import type { ProvisionOptions } from './provision.js';
 import type { ProvisionServices } from '@stellar-revive/core';
 import { readFileSync } from 'node:fs';
 import { Command, CommanderError } from 'commander';
-import { loadBlueprint, loadPlan } from '@stellar-revive/core';
+import { inspectArtifact, loadBlueprint, loadPlan } from '@stellar-revive/core';
 import type { checkTestnet } from '@stellar-revive/stellar-adapter';
 import type { AccountInspector } from '@stellar-revive/core';
 import { inspect } from './inspect.js';
@@ -101,9 +101,45 @@ export async function runCli(
       );
     });
   program
+    .command('inspect-artifact')
+    .description('Validate and hash one blueprint-relative WASM file offline.')
+    .argument('<file>', 'Blueprint file path')
+    .requiredOption('--contract <name>', 'Declared contract name', single)
+    .option('--json', 'Print a machine-readable report')
+    .action(
+      async (file: string, options: { contract: string; json?: boolean }) => {
+        const step = (await loadPlan(file)).steps.find(
+          (s) => s.type === 'contract' && s.config.name === options.contract,
+        );
+        if (!step || step.type !== 'contract')
+          throw new Error('Select a declared contract.');
+        const report = await inspectArtifact(
+          file,
+          step.config.name,
+          step.config.wasm,
+        );
+        io.out(
+          (options.json
+            ? JSON.stringify(report)
+            : [
+                report.contract +
+                  ' | ' +
+                  report.path +
+                  ' | ' +
+                  report.byteLength +
+                  ' bytes',
+                'SHA-256 ' + report.sha256,
+                'WASM valid | Soroban ' +
+                  report.soroban.compatibility +
+                  ' | deployability unverified',
+              ].join('\n')) + '\n',
+        );
+      },
+    );
+  program
     .command('inspect')
     .description(
-      'Inspect Testnet accounts, classic asset identities and trustlines without writes.',
+      'Inspect Testnet accounts, classic assets, trustlines and bound contracts without writes.',
     )
     .argument('<file>', 'Blueprint file path')
     .requiredOption('--bindings <path>', 'Public bindings JSON')

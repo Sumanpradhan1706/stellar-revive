@@ -43,4 +43,4 @@ Registry comes first even though payment is listed first. A contract may name up
 
 Use a blueprint-relative path up to 240 characters ending in lowercase `.wasm`. A single optional leading `./` is removed. Separate segments with forward slashes. Within each segment, use groups of ASCII letters, digits, underscores or hyphens separated by single dots. Avoid Windows device names, seed-like strings, spaces, colons, backslashes, empty segments, dot segments and URI escapes. This excludes drives, UNC paths, absolute paths, traversal and URLs.
 
-Only the text is checked. A future executor would need to verify existence, symlinks, filesystem containment and artifact contents before use. Never put credentials in a blueprint.
+Planning checks only the text. Use [offline artifact inspection](WASM_ARTIFACTS.md) for filesystem checks and SHA-256. Never put credentials in a blueprint.

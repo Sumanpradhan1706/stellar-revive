@@ -1,6 +1,8 @@
 # Project status
 
-SR-004C starts at PR #3 merge `2b60d80`. All nine [feature, pull request and merged main jobs](VERIFICATION.md#sr-004c-1) passed.
+SR-005 starts from PR #4 merge `77b89fb`. All nine [SR-004C jobs passed](VERIFICATION.md#sr-005).
+
+SR-004C started at PR #3 merge `2b60d80`. All nine [feature, pull request and merged main jobs](VERIFICATION.md#sr-004c-1) passed.
 
 SR-004B started at `6ac29f0` on `feat/sr-004b-account-creation`. The owner confirmed SR-004A feature commit `6b5ac16` passed all six hosted push and pull request checks and merged through PR #2. SR-003B previously merged through PR #1.
 
@@ -31,19 +33,22 @@ SR-004B started at `6ac29f0` on `feat/sr-004b-account-creation`. The owner confi
 
 ## Implemented but not verified
 
-- SR-004C hosted CI, live trustline inspection, external ChangeTrust signer interoperability and live ChangeTrust execution remain unverified. Successful SR-004B guarded live submission remains unverified. Successful dispatch, confirmation and transaction reconciliation have controlled evidence only.
+- SR-004C live trustline inspection, external ChangeTrust signer interoperability and live ChangeTrust execution remain unverified. Successful SR-004B guarded live submission remains unverified. Successful dispatch, confirmation and transaction reconciliation have controlled evidence only.
 - Linux/macOS runtime behavior has not been locally verified.
 
 ## In progress
 
-- SR-004C combines [inspection](ASSETS_AND_TRUSTLINES.md), [ChangeTrust preparation, signature verification and guarded submission](TRUSTLINE_CREATION.md). Controlled verification covers the shared engine. Owner review remains pending.
+- SR-004C combines [inspection](ASSETS_AND_TRUSTLINES.md), [ChangeTrust preparation, signature verification and guarded submission](TRUSTLINE_CREATION.md). Controlled verification covers the shared engine. PR #4 merged.
+- SR-005 adds [payment-record source and native tests](SOROBAN_CONTRACTS.md), [artifact inspection](WASM_ARTIFACTS.md) and [contract reads](CONTRACT_INSPECTION.md). Controlled TypeScript evidence is separate from hosted Rust build and live interoperability evidence.
 
 ## Planned
 
 - A future live demonstration requires a separate owner decision and fresh evidence. Reset recovery remains planned.
-- Local networks, recovery, Soroban support and a dashboard remain planned.
+- Local networks, recovery, guarded Soroban deployment and a dashboard remain planned.
 
 ## Blocked
+
+- Rust tooling and Stellar CLI were unavailable locally. Formatting, Clippy, Cargo validation, native tests, release WASM and real artifact integration await an approved host.
 
 - The historical issuer attempt stopped before dispatch with zero requests and an unknown cause. The source stays reserved. R2 [closure](PRE_DISPATCH_CLOSURE.md) is deferred, unimplemented and unverified.
 

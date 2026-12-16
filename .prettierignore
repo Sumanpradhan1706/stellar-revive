@@ -8,3 +8,5 @@ LICENSE
 .revive
 .stellar-transactions
 *.prepared.json
+contracts/target
+contracts/**/test_snapshots

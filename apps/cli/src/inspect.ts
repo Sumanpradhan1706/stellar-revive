@@ -1,6 +1,7 @@
 import { open } from 'node:fs/promises';
 import {
   inspectPlan,
+  inspectArtifact,
   loadPlan,
   MAX_BINDINGS_BYTES,
   type AccountInspector,
@@ -49,6 +50,7 @@ export async function inspect(
     plan,
     await readBindings(options.bindings),
     inspector,
+    async (name, path) => (await inspectArtifact(file, name, path)).sha256,
   );
   const failed = report.resources.find(
     (r) => r.state === 'unknown' && r.reason !== 'identity-unbound',
@@ -63,6 +65,35 @@ export async function inspect(
         'Mode: ' + report.mode,
         ...report.resources.map((r) => {
           const parts: string[] = [r.id, r.state, r.reason, r.recommendation];
+          if ('evidence' in r) {
+            const e = r.evidence;
+            parts.push(
+              e.address,
+              'deployer ' + r.deployerState,
+              'application unverified',
+              'local ' + (r.expectedHash ?? 'unavailable'),
+            );
+            if (e.kind === 'missing-instance') parts.push('ledger ' + e.ledger);
+            if ('instance' in e && e.instance) {
+              parts.push(
+                'instance ledger ' +
+                  e.instance.ledger +
+                  ' live through ' +
+                  (e.instance.liveUntilLedgerSeq ?? 'unknown'),
+              );
+              if ('hash' in e.instance)
+                parts.push('executable ' + e.instance.hash);
+            }
+            if (e.kind === 'wasm')
+              parts.push(
+                'code ledger ' +
+                  e.code.ledger +
+                  ' live through ' +
+                  (e.code.liveUntilLedgerSeq ?? 'unknown'),
+              );
+            if (e.kind === 'missing-code')
+              parts.push('code ledger ' + e.codeLedger);
+          }
           if ('code' in r)
             parts.push(`${r.code} (${r.assetType}) issuer ${r.issuer}`);
           if ('holder' in r) parts.push('holder ' + r.holder);

@@ -22,7 +22,7 @@ const reference = z.string().refine((value) => {
   );
 }, 'Expected a resource ID such as contract:registry or trustline:customer:shopusd.');
 
-function portableWasm(path: string) {
+export function portableWasm(path: string) {
   const relative = path.replace(/^\.\//, '');
   return (
     relative.endsWith('.wasm') &&
