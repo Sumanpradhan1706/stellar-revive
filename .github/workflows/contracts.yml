@@ -18,15 +18,26 @@ jobs:
           node-version: 24.15.0
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      - name: Verify locked Rust workspace
+      - name: Install pinned Rust toolchain
+        working-directory: contracts
+        run: rustup toolchain install 1.92.0 --profile minimal --component rustfmt,clippy --target wasm32v1-none
+      - name: Verify toolchain version
         working-directory: contracts
         run: |
-          rustup toolchain install 1.92.0 --profile minimal --component rustfmt,clippy --target wasm32v1-none
           rustc --version
-          cargo fetch --locked
-          cargo fmt --all --check
-          cargo clippy --workspace --all-targets --locked -- -D warnings
-          cargo test --workspace --locked
+          test "$(rustc --version | cut -d' ' -f2)" = "1.92.0"
+      - name: Fetch locked Cargo dependencies
+        working-directory: contracts
+        run: cargo fetch --locked
+      - name: Verify Rust formatting
+        working-directory: contracts
+        run: cargo fmt --all --check
+      - name: Run Clippy
+        working-directory: contracts
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Run native contract tests
+        working-directory: contracts
+        run: cargo test --workspace --locked
       - name: Build with checksum-pinned official Stellar CLI
         working-directory: contracts
         run: |
@@ -42,9 +53,15 @@ jobs:
           "$cli" --version
           "$cli" contract build --locked
           wasm=target/wasm32v1-none/release/payment.wasm
-          "$cli" contract info interface --wasm "$wasm" --output json
-          git diff --exit-code -- Cargo.lock
-          install -Dm644 "$wasm" ../examples/payment-demo/contracts/payment.wasm
+          "$cli" contract info interface --wasm "$wasm" --output json | tee target/interface.json
+      - name: Verify Cargo.lock integrity
+        working-directory: contracts
+        run: git diff --exit-code -- Cargo.lock
+      - name: Collect release WASM and interface
+        working-directory: contracts
+        run: |
+          install -Dm644 target/wasm32v1-none/release/payment.wasm ../examples/payment-demo/contracts/payment.wasm
+          install -m644 target/interface.json ../examples/payment-demo/contracts/interface.json
       - name: Check real build through the offline CLI and SDK fixtures
         env:
           SR_VERIFY_PAYMENT_BUILD: '1'
@@ -58,6 +75,7 @@ jobs:
           name: payment-wasm
           path: |
             examples/payment-demo/contracts/payment.wasm
+            examples/payment-demo/contracts/interface.json
             examples/payment-demo/contracts/inspection.json
             examples/payment-demo/contracts/SHA256SUMS
           if-no-files-found: error
