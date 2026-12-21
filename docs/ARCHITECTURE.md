@@ -58,3 +58,7 @@ For [ChangeTrust](TRUSTLINE_CREATION.md), the adapter reads holder, issuer and l
 ## SR-005
 
 The isolated Cargo workspace owns the [payment contract](SOROBAN_CONTRACTS.md). Only a release WASM file crosses into the demo. CLI selects a declared resource. Core checks file identity and module structure, hashes bytes and reconciles contract evidence. The adapter alone interprets Stellar contract StrKeys and ledger XDR. It requests instance and code separately with a fresh identity check each time. Inspection can compare a local hash but never marks the application ready. [Bound contract reads](CONTRACT_INSPECTION.md) have no write transport or journal dependency.
+
+## SR-006A/B
+
+[Deployment preparation](DEPLOYMENT_PREPARATION.md) composes the v1 plan, public bindings and an independent strict intent. Core checks dependencies, snapshot identity, source policy and preparation records. The Stellar adapter checks network evidence, XDR, a narrow source-account authorization tree and the independently reconstructed transaction. Core and the adapter enforce the same release and constructor checks from [the shared deployment policy](../packages/deployment-policy.mjs). This checked-in ESM module and its type declarations are shared by workspace source and compiled output. Keep the module alongside both workspace packages. The CLI coordinates reads, checks expiry and reuses exclusive artifact publication. Neither the classic operation union nor the submission journal accepts a deployment record.

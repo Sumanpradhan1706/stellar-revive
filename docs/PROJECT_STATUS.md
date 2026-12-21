@@ -1,5 +1,7 @@
 # Project status
 
+SR-006A/B starts at PR #6 merge `d920f6a`. Its four PR jobs and all four merged-main jobs passed. R1 verified Testnet protocol 30 and a canonical ledger header using SDK 17.5.0. No real-host deployment simulation has been verified.
+
 SR-005 starts from PR #4 merge `77b89fb`. All nine [SR-004C jobs passed](VERIFICATION.md#sr-005).
 
 SR-004C started at PR #3 merge `2b60d80`. All nine [feature, pull request and merged main jobs](VERIFICATION.md#sr-004c-1) passed.
@@ -39,7 +41,7 @@ SR-004B started at `6ac29f0` on `feat/sr-004b-account-creation`. The owner confi
 ## In progress
 
 - SR-004C combines [inspection](ASSETS_AND_TRUSTLINES.md), [ChangeTrust preparation, signature verification and guarded submission](TRUSTLINE_CREATION.md). Controlled verification covers the shared engine. PR #4 merged.
-- SR-005 adds [payment-record source and native tests](SOROBAN_CONTRACTS.md), [artifact inspection](WASM_ARTIFACTS.md) and [contract reads](CONTRACT_INSPECTION.md). Controlled TypeScript evidence is separate from hosted Rust build and live interoperability evidence.
+- [SR-006A/B](DEPLOYMENT_PREPARATION.md) covers payment planning, read-only readiness, simulated preparation and offline verification. Owner review and all guarded Soroban execution remain outstanding.
 
 ## Planned
 
@@ -48,7 +50,7 @@ SR-004B started at `6ac29f0` on `feat/sr-004b-account-creation`. The owner confi
 
 ## Blocked
 
-- Rust tooling and Stellar CLI were unavailable locally. Formatting, Clippy, Cargo validation, native tests, release WASM and real artifact integration await an approved host.
+- Hosted SR-005 payment verification passed. Detailed feature-job logs required additional GitHub access, so the native test total remains unavailable.
 
 - The historical issuer attempt stopped before dispatch with zero requests and an unknown cause. The source stays reserved. R2 [closure](PRE_DISPATCH_CLOSURE.md) is deferred, unimplemented and unverified.
 

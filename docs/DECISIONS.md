@@ -96,3 +96,12 @@ All local checks passed with 50 deterministic tests. Live Testnet identity and h
 - Require both principals to attest to the exact receipt. A payer alone could otherwise take arbitrary identifiers and expand persistent storage. Only the administrator sets the positive amount.
 - Preserve v1 and resolve WASM relative to the blueprint. A separate offline command makes missing artifacts explicit while planning remains independent of build state.
 - Keep optional contract bindings inspection-only. Avoid widening accepted input for authorized writes. Separate instance and code requests retain the existing 512 KiB cap and expose ledger changes. Matching bytes leave application dependencies unverified.
+
+## SR-006A/B
+
+- Keep v1 blueprints and classic signing schemas unchanged. Use a [separate versioned intent](DEPLOYMENT_PREPARATION.md) and independently retained file and transaction hashes.
+- Pin the reviewed payment release. Restrict constructor authorization to the deployer as administrator, a single creation root and its exact constructor child. Other credentials require a separate review.
+- Prepare upload and creation separately. Require fresh matching active code before creation. Fail closed on ledger changes, restore suggestions and footprint expansion.
+- R1 separates the pinned module's declared environment 27.0 from the reviewed Testnet operation protocols 27 and 30. Require one matching version from source through simulation. Store it in `sr006-prepared-2` and reject the earlier unversioned observation. No migration or inferred protocol.
+- Use canonical account extension counters under CAP-0033. An outer sponsorship descriptor can veto an observation. Its omission cannot establish eligibility. See the [evidence policy](DEPLOYMENT_PREPARATION.md#protocol-and-sponsorship-evidence).
+- Preserve the shared source reservation boundary. No new journal, closure, signing or dispatch route is introduced.

@@ -152,6 +152,13 @@ export async function inspectArtifact(
   contract: string,
   path: string,
 ) {
+  return (await readArtifact(blueprint, contract, path)).report;
+}
+export async function readArtifact(
+  blueprint: string,
+  contract: string,
+  path: string,
+) {
   if (
     !name.safeParse(contract).success ||
     path.length > 240 ||
@@ -170,12 +177,15 @@ export async function inspectArtifact(
   try {
     safe(WebAssembly.validate(bytes));
     return {
-      contract,
-      path: relative,
-      byteLength: bytes.length,
-      sha256: createHash('sha256').update(bytes).digest('hex'),
-      wasm: 'valid',
-      soroban: metadata(bytes),
+      bytes,
+      report: {
+        contract,
+        path: relative,
+        byteLength: bytes.length,
+        sha256: createHash('sha256').update(bytes).digest('hex'),
+        wasm: 'valid',
+        soroban: metadata(bytes),
+      },
     } as const;
   } catch {
     throw new Error('Malformed WebAssembly or Soroban metadata.');

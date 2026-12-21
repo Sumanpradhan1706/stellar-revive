@@ -90,13 +90,30 @@ async function publish(path: string, parent: BigIntStats, source: string) {
   )
     throw new Error();
 }
-async function read(path: string, signed: boolean) {
+export async function checkDeploymentOutput(path: string) {
+  await localPath(path, '.prepared.json', true);
+  try {
+    await lstat(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw error;
+  }
+  throw new Error('Destination exists.');
+}
+export async function publishDeployment(path: string, source: string) {
+  if (Buffer.byteLength(source) > 512 * 1024) throw new Error();
+  await publish(path, await localPath(path, '.prepared.json', true), source);
+}
+export async function readDeployment(path: string, signed: boolean) {
+  return read(path, signed, true);
+}
+async function read(path: string, signed: boolean, deployment = false) {
   const parent = await localPath(
     path,
     signed ? '.signed.xdr' : '.prepared.json',
   );
   const before = await lstat(path, { bigint: true });
-  const limit = signed ? 4096 : 16384;
+  const limit = deployment ? 512 * 1024 : signed ? 4096 : 16384;
   if (!before.isFile() || before.nlink !== 1n || before.size > limit)
     throw new Error();
   const file = await open(

@@ -107,3 +107,9 @@ export { requestFunding } from './friendbot.js';
 export { transactionAdapter } from './transaction.js';
 export { creationGateway } from './creation.js';
 export { lifecycleTransport, type RpcExchange } from './lifecycle.js';
+export {
+  deploymentAddress,
+  observeDeployment,
+  simulateDeployment,
+  verifyDeployment,
+} from './deployment.js';

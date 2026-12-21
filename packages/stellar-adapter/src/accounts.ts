@@ -1,3 +1,4 @@
+import { deploymentProtocol } from '../../deployment-policy.mjs';
 import { decodeLine, lineKey, type LineQuery } from './trustlines.js';
 import { randomInt, createHash } from 'node:crypto';
 import { readResponse } from './response.js';
@@ -27,31 +28,80 @@ function check(condition: unknown): asserts condition {
 function object(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
+async function abortable<T>(work: Promise<T>, signal: AbortSignal) {
+  signal.throwIfAborted();
+  let cancel: () => void;
+  const stopped = new Promise<never>((_, reject) => {
+    cancel = () => reject(new FailureError('rpc-timeout'));
+    signal.addEventListener('abort', cancel, { once: true });
+  });
+  try {
+    return await Promise.race([work, stopped]);
+  } finally {
+    signal.removeEventListener('abort', cancel!);
+  }
+}
 // Keep raw envelopes: SDK 17.5 maps missing/null entries to [].
-async function request(
-  method: 'getNetwork' | 'getLedgerEntries' | 'getLatestLedger',
-  keys?: string[],
+export async function request(
+  method:
+    | 'getNetwork'
+    | 'getLedgerEntries'
+    | 'getLatestLedger'
+    | 'simulateTransaction',
+  keys?: string[] | string,
   deadline?: AbortSignal,
 ) {
+  // TypeScript unions do not protect JavaScript callers or the wire method.
+  switch (method) {
+    case 'getNetwork':
+    case 'getLatestLedger':
+      check(keys === undefined);
+      break;
+    case 'getLedgerEntries':
+      check(
+        Array.isArray(keys) &&
+          keys.length > 0 &&
+          keys.length <= 100 &&
+          keys.every((key) => typeof key === 'string' && key.length > 0),
+      );
+      break;
+    case 'simulateTransaction':
+      check(
+        typeof keys === 'string' &&
+          keys.length > 0 &&
+          keys.length <= 512 * 1024,
+      );
+      break;
+    default:
+      throw new FailureError('invalid-rpc-response');
+  }
   if (deadline?.aborted) throw new FailureError('rpc-timeout');
   const id = randomInt(1, 2147483647);
   const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
   const signal = deadline ? AbortSignal.any([timeout, deadline]) : timeout;
   try {
-    const response = await fetch(TESTNET_RPC_URL, {
-      method: 'POST',
-      redirect: 'error',
-      signal,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id,
-        method,
-        params: keys ? { keys } : {},
+    const response = await abortable(
+      fetch(TESTNET_RPC_URL, {
+        method: 'POST',
+        redirect: 'error',
+        signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id,
+          method,
+          params:
+            method === 'simulateTransaction'
+              ? { transaction: keys }
+              : keys
+                ? { keys }
+                : {},
+        }),
       }),
-    });
+      signal,
+    );
     if (response.status !== 200) {
-      await response.body?.cancel();
+      void response.body?.cancel().catch(() => {});
       throw new FailureError('rpc-unavailable');
     }
     check(response.body);
@@ -67,18 +117,27 @@ async function request(
     if ('error' in body) throw new FailureError('rpc-unavailable');
     check(Object.keys(body).length === 3 && object(body.result));
     const fields =
-      method === 'getNetwork'
-        ? ['passphrase', 'protocolVersion', 'friendbotUrl']
-        : method === 'getLatestLedger'
-          ? [
-              'id',
-              'sequence',
-              'protocolVersion',
-              'closeTime',
-              'headerXdr',
-              'metadataXdr',
-            ]
-          : ['entries', 'latestLedger'];
+      method === 'simulateTransaction'
+        ? [
+            'latestLedger',
+            'transactionData',
+            'minResourceFee',
+            'results',
+            'events',
+            'stateChanges',
+          ]
+        : method === 'getNetwork'
+          ? ['passphrase', 'protocolVersion', 'friendbotUrl']
+          : method === 'getLatestLedger'
+            ? [
+                'id',
+                'sequence',
+                'protocolVersion',
+                'closeTime',
+                'headerXdr',
+                'metadataXdr',
+              ]
+            : ['entries', 'latestLedger'];
     check(Object.keys(body.result).every((k) => fields.includes(k)));
     return body.result;
   } catch (error) {
@@ -105,7 +164,7 @@ function sponsorshipOf(entry: Record<string, unknown>) {
     ? ('sponsored' as const)
     : ('unsponsored' as const);
 }
-async function ledgerBatch(
+export async function ledgerBatch(
   keys: string[],
   deadline?: AbortSignal,
   soroban = false,
@@ -502,6 +561,7 @@ export async function observeCreation(
   destination?: string,
   signal?: AbortSignal,
   line?: LineQuery,
+  deployment = false,
 ) {
   if (line) check(line.holder === address && line.issuer === destination);
   let issuerFlags: number | undefined;
@@ -534,6 +594,28 @@ export async function observeCreation(
         return;
       }
       check(sponsorship !== 'sponsored');
+      if (deployment) {
+        deploymentProtocol(version);
+        // CAP-0033 counts the account itself as two sponsored reserves.
+        // Canonical v0 arms have zero sponsorship counters (Core getMinBalance).
+        // A missing outer RPC extension alone establishes nothing.
+        const outer = entry.ext;
+        if (outer.type !== 'v0') {
+          check(outer.type === 'v1');
+          const inner = outer.v1.ext;
+          if (inner.type !== 'v0') {
+            check(inner.type === 'v2');
+            const v = inner.v2;
+            check(v.ext.type === 'v0' || v.ext.type === 'v3');
+            check(
+              v.numSponsored === 0 &&
+                v.numSponsoring === 0 &&
+                v.signerSponsoringIDs.length === entry.signers.length &&
+                v.signerSponsoringIDs.every((id) => id === null),
+            );
+          }
+        }
+      }
       lastModified = modified;
       account = entry;
       protocol = version;
@@ -593,6 +675,19 @@ export async function observeCreation(
         header.ledgerVersion === latest.protocolVersion &&
         protocol === header.ledgerVersion,
     );
+    if (deployment) {
+      const ext = header.scpValue.ext;
+      if (
+        ext.type === 'stellarValueSignedMs' ||
+        ext.type === 'stellarValueEmptyTxSetMs'
+      ) {
+        const ms =
+          ext.type === 'stellarValueSignedMs'
+            ? ext.signedMsValue.closeTimeMs
+            : ext.proposedMsValue.closeTimeMs;
+        integrity(protocol === 30 && ms / 1000n === header.scpValue.closeTime);
+      }
+    }
     if (account.signers.length)
       throw new ObservationError('source-authorization');
     if (account.numSubEntries) throw new ObservationError('balance-reserve');
@@ -621,6 +716,9 @@ export async function observeCreation(
     )
       throw new ObservationError('destination-unknown');
     const pair = {
+      ...(deployment
+        ? { deploymentProtocol: deploymentProtocol(protocol) }
+        : {}),
       headerHash: String(latest.id),
       previousHash: Buffer.from(header.previousLedgerHash.toBytes()).toString(
         'hex',
