@@ -1,5 +1,7 @@
 # Transaction lifecycle
 
+[SR-006C deployment attempts](DEPLOYMENT_EXECUTION.md) share the durable source boundary. A preview creates no attempt. Controlled execution records `reserved`, then `submission-uncertain` before any possible request. An acknowledgement can lead to pending confirmation or unresolved status. Only validated ledger evidence establishes a terminal outcome. Post-operation observations are reported separately. No deployment write is connected to the CLI.
+
 SR-004A provides the original controlled library workflow below. SR-004B adds a separate [guarded application workflow](ACCOUNT_CREATION.md) with [durable records](TRANSACTION_ATTEMPTS.md). It reuses the verifier and RPC parser. The original library has no default live sender and remains CreateAccount-only. SR-004C uses the guarded CLI for [ChangeTrust](TRUSTLINE_CREATION.md).
 
 | State                   | Evidence                                                               |

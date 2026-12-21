@@ -1,5 +1,10 @@
 import { createHash } from 'node:crypto';
 import { Keypair, StrKey, xdr } from '@stellar/stellar-sdk';
+import {
+  verifyChanges,
+  validateDeployment,
+  type Prepared,
+} from './deployment.js';
 import { parseResponse } from './response.js';
 import { transactionHash } from './transaction.js';
 
@@ -39,7 +44,101 @@ function timestamp(value: unknown) {
   check(BigInt(value) <= 4294967295n);
   return BigInt(value);
 }
+// Core 27/30 deducts fees before apply and refunds after the transaction
+// set. TransactionResultMetaV1 stores both separately from TransactionMetaV4.
+// For this single-signer subset the only transaction-level apply mutation
+// is the source sequence update, including the CAP-0021 extension.
+function validateApplyChanges(
+  meta: xdr.TransactionMetaV4,
+  p: Prepared,
+  ledger: number,
+  closed: bigint,
+) {
+  const [state, update] = meta.txChangesBefore;
+  check(
+    meta.txChangesBefore.length === 2 &&
+      meta.txChangesAfter.length === 0 &&
+      state?.type === 'ledgerEntryState' &&
+      update?.type === 'ledgerEntryUpdated',
+  );
+  const before = state.state,
+    after = update.updated;
+  check(
+    before.data.type === 'account' &&
+      after.data.type === 'account' &&
+      (before.ext.type === 'v0' ||
+        (before.ext.type === 'v1' && before.ext.v1.sponsoringId === null)) &&
+      before.ext.toXdr('base64') === after.ext.toXdr('base64') &&
+      before.lastModifiedLedgerSeq > 0 &&
+      before.lastModifiedLedgerSeq <= ledger &&
+      after.lastModifiedLedgerSeq === ledger,
+  );
+  const old = before.data.value,
+    next = after.data.value;
+  check(
+    old.accountId.toXdr('base64') ===
+      Keypair.fromPublicKey(p.intent.source).xdrPublicKey().toXdr('base64') &&
+      old.seqNum === BigInt(p.source.sequence) &&
+      old.balance >= 0n &&
+      old.numSubEntries === 0 &&
+      !old.signers.length,
+  );
+  const [master, low, medium] = old.thresholds.toBytes();
+  check(
+    master &&
+      low !== undefined &&
+      medium !== undefined &&
+      master >= Math.max(low, medium),
+  );
+  if (old.ext.type === 'v1') {
+    const { liabilities, ext } = old.ext.v1;
+    check(liabilities.buying === 0n && liabilities.selling === 0n);
+    if (ext.type === 'v2') {
+      const v = ext.v2;
+      check(
+        !v.numSponsored && !v.numSponsoring && !v.signerSponsoringIDs.length,
+      );
+      if (v.ext.type === 'v3')
+        check(
+          v.ext.v3.seqLedger <= before.lastModifiedLedgerSeq &&
+            v.ext.v3.seqTime <= closed,
+        );
+    }
+  }
+  const ext = xdr.AccountEntryExt.v1(
+    new xdr.AccountEntryExtensionV1({
+      liabilities: new xdr.Liabilities({ buying: 0n, selling: 0n }),
+      ext: xdr.AccountEntryExtensionV1Ext.v2(
+        new xdr.AccountEntryExtensionV2({
+          numSponsored: 0,
+          numSponsoring: 0,
+          signerSponsoringIDs: [],
+          ext: xdr.AccountEntryExtensionV2Ext.v3(
+            new xdr.AccountEntryExtensionV3({
+              ext: xdr.ExtensionPoint.v0(),
+              seqLedger: ledger,
+              seqTime: closed,
+            }),
+          ),
+        }),
+      ),
+    }),
+  );
+  const expected = new xdr.AccountEntry({
+    ...old,
+    seqNum: old.seqNum + 1n,
+    ext,
+  });
+  check(next.toXdr('base64') === expected.toXdr('base64'));
+}
 export function lifecycleTransport(exchange: RpcExchange) {
+  return checkedTransport(exchange);
+}
+export function deploymentTransport(exchange: RpcExchange, p: Prepared) {
+  validateDeployment(p);
+  return checkedTransport(exchange, p);
+}
+function checkedTransport(exchange: RpcExchange, p?: Prepared) {
   if (typeof exchange !== 'function')
     throw new Error('Expected controlled RPC exchange.');
   let id = 0;
@@ -108,7 +207,7 @@ export function lifecycleTransport(exchange: RpcExchange) {
       signal: AbortSignal,
       observation?: { observedLedger: number; closeTime: number },
     ) {
-      check(transactionHash(signed) === hash);
+      check(transactionHash(signed) === hash && (!p || hash === p.hash));
       const r = await call('sendTransaction', { transaction: signed }, signal);
       check(r.hash === hash);
       if (observation) {
@@ -135,6 +234,18 @@ export function lifecycleTransport(exchange: RpcExchange) {
           status === 'DUPLICATE',
       );
       check(status === 'ERROR' || !('errorResultXdr' in r));
+      if (p && status === 'ERROR') {
+        check(typeof r.errorResultXdr === 'string');
+        const failure = xdr.TransactionResult.fromXdr(
+          r.errorResultXdr,
+          'base64',
+        );
+        check(
+          failure.toXdr('base64') === r.errorResultXdr &&
+            failure.result.type !== 'txSuccess' &&
+            failure.result.type !== 'txFeeBumpInnerSuccess',
+        );
+      }
       return status;
     },
     async lookup(
@@ -208,7 +319,7 @@ export function lifecycleTransport(exchange: RpcExchange) {
           r.ledger <= r.latestLedger &&
           r.feeBump === false &&
           typeof signed === 'string' &&
-          signed.length <= 4096 &&
+          signed.length <= (p ? 16384 : 4096) &&
           createHash('sha256').update(signed).digest('hex') === signedDigest &&
           transactionHash(signed) === hash &&
           typeof r.resultXdr === 'string',
@@ -258,15 +369,64 @@ export function lifecycleTransport(exchange: RpcExchange) {
           tx.operations.length === 1 &&
           tx.operations[0]?.sourceAccount === null &&
           op.tr.type === tx.operations[0].body.type &&
-          (op.tr.type === 'createAccount' || op.tr.type === 'changeTrust'),
+          (p
+            ? op.tr.type === 'invokeHostFunction'
+            : op.tr.type === 'createAccount' || op.tr.type === 'changeTrust'),
       );
-      check(
-        (result.type === 'txSuccess') === (status === 'SUCCESS') &&
-          (op.tr.type === 'createAccount'
-            ? op.tr.createAccountResult.type === 'createAccountSuccess'
-            : op.tr.changeTrustResult.type === 'changeTrustSuccess') ===
-            (status === 'SUCCESS'),
-      );
+      if (p) {
+        const expected = validateDeployment(p);
+        const original = xdr.TransactionEnvelope.fromXdr(
+          p.unsignedXdr,
+          'base64',
+        );
+        check(
+          hash === p.hash &&
+            original.type === 'envelopeTypeTx' &&
+            original.v1.tx.toXdr('base64') === tx.toXdr('base64') &&
+            op.tr.type === 'invokeHostFunction',
+        );
+        const outcome = op.tr.invokeHostFunctionResult;
+        const success = status === 'SUCCESS';
+        check(
+          (result.type === 'txSuccess') === success &&
+            (outcome.type === 'invokeHostFunctionSuccess') === success,
+        );
+        check(typeof r.resultMetaXdr === 'string');
+        const meta = xdr.TransactionMeta.fromXdr(r.resultMetaXdr, 'base64');
+        check(meta.toXdr('base64') === r.resultMetaXdr && meta.type === 'v4');
+        validateApplyChanges(meta.v4, p, r.ledger, created);
+        const value = meta.v4.sorobanMeta?.returnValue;
+        if (outcome.type === 'invokeHostFunctionSuccess') {
+          const operation = meta.v4.operations[0];
+          check(
+            value &&
+              value.toXdr('base64') === expected.toXdr('base64') &&
+              meta.v4.operations.length === 1 &&
+              operation &&
+              operation.events.length === 0,
+          );
+          verifyChanges(p, r.ledger, operation.changes);
+          const preimage = new xdr.InvokeHostFunctionSuccessPreImage({
+            returnValue: value,
+            events: operation.events,
+          });
+          check(
+            createHash('sha256')
+              .update(preimage.toXdr())
+              .digest()
+              .equals(outcome.success.toBytes()),
+          );
+        } else check(!value && meta.v4.operations.length === 0);
+      } else {
+        check(op.tr.type === 'createAccount' || op.tr.type === 'changeTrust');
+        check(
+          (result.type === 'txSuccess') === (status === 'SUCCESS') &&
+            (op.tr.type === 'createAccount'
+              ? op.tr.createAccountResult.type === 'createAccountSuccess'
+              : op.tr.changeTrustResult.type === 'changeTrustSuccess') ===
+              (status === 'SUCCESS'),
+        );
+      }
       return {
         ...range,
         status,

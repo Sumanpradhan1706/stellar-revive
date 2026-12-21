@@ -97,6 +97,13 @@ All local checks passed with 50 deterministic tests. Live Testnet identity and h
 - Preserve v1 and resolve WASM relative to the blueprint. A separate offline command makes missing artifacts explicit while planning remains independent of build state.
 - Keep optional contract bindings inspection-only. Avoid widening accepted input for authorized writes. Separate instance and code requests retain the existing 512 KiB cap and expose ledger changes. Matching bytes leave application dependencies unverified.
 
+## SR-006C
+
+- Use the existing Testnet source claim for both deployment operations and classic transactions. Save the unsigned snapshot for bounded recovery by hash without a signing file.
+- Require enforced simulation of the exact reviewed body. Changed fees, authorizations or footprint require new independent preparation.
+- Separate ledger inclusion and verified metadata from later resource observations. Preserve the claim on conflicting or insufficient history.
+- Keep production dispatch disconnected at both the coordinator and socket until real-host evidence and owner review. See [execution boundaries](DEPLOYMENT_EXECUTION.md).
+
 ## SR-006A/B
 
 - Keep v1 blueprints and classic signing schemas unchanged. Use a [separate versioned intent](DEPLOYMENT_PREPARATION.md) and independently retained file and transaction hashes.

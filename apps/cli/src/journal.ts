@@ -51,7 +51,7 @@ async function read(path: string) {
   check(
     before.isFile() &&
       before.nlink === 1n &&
-      before.size <= 4096n &&
+      before.size <= 16384n &&
       (process.platform === 'win32' || (before.mode & 0o022n) === 0n),
   );
   const file = await open(
@@ -67,7 +67,7 @@ async function read(path: string) {
         stat.size === before.size &&
         stat.nlink === 1n,
     );
-    const bytes = Buffer.alloc(4097);
+    const bytes = Buffer.alloc(16385);
     let n = 0;
     while (n < bytes.length) {
       const { bytesRead } = await file.read(bytes, n, bytes.length - n, n);

@@ -105,9 +105,12 @@ export async function checkTestnet(
 
 export { requestFunding } from './friendbot.js';
 export { transactionAdapter } from './transaction.js';
+export { deploymentHistory } from './deployment-execution.js';
 export { creationGateway } from './creation.js';
 export { lifecycleTransport, type RpcExchange } from './lifecycle.js';
 export {
+  recheckDeployment,
+  deploymentEffects,
   deploymentAddress,
   observeDeployment,
   simulateDeployment,

@@ -35,16 +35,13 @@ interface Reservation {
   maxTime: number;
 }
 const hex = /^[a-f0-9]{64}$/;
-// The raw exchange stays private. Only the CLI composition supplies node:https.
-export function creationGateway(
-  request: (
-    method: 'getTransaction' | 'sendTransaction',
-    url: string,
-    options: RequestOptions,
-    receive: (res: IncomingMessage) => void,
-  ) => ClientRequest,
+type Window = { min: number; max: number; close: number };
+export function boundedExchange(
+  request: Parameters<typeof creationGateway>[0],
+  current: () => Window | undefined,
+  deployment = false,
+  verifyClaim?: () => Promise<void>,
 ) {
-  let window: { min: number; max: number; close: number } | undefined;
   const exchange: RpcExchange = async (message, signal) => {
     const { id, method, params } = message;
     check(
@@ -59,10 +56,10 @@ export function creationGateway(
       check(
         method === 'sendTransaction' &&
           'transaction' in params &&
-          params.transaction.length <= 4096,
+          params.transaction.length <= (deployment ? 16384 : 4096),
       );
     const body = JSON.stringify(message);
-    check(Buffer.byteLength(body) <= 8192);
+    check(Buffer.byteLength(body) <= (deployment ? 17408 : 8192));
     const expires = performance.now() + REQUEST_TIMEOUT_MS;
     const deadline = AbortSignal.any([
       signal,
@@ -70,8 +67,15 @@ export function creationGateway(
     ]);
     deadline.throwIfAborted();
     let cancel: (() => void) | undefined;
+    let stopped = false,
+      bodyStarted = false;
     try {
-      return await new Promise<string>((resolve, reject) => {
+      return await new Promise<string>((resolve, fail) => {
+        // Invalidate pending TLS/claim callbacks synchronously on transport failure.
+        const reject = (reason: unknown) => {
+          stopped = true;
+          fail(reason);
+        };
         const req = request(
           method,
           TESTNET_RPC_URL,
@@ -86,7 +90,7 @@ export function creationGateway(
             },
           },
           (res) => {
-            if (res.statusCode !== 200) {
+            if (!bodyStarted || res.statusCode !== 200) {
               res.destroy();
               reject(new Error());
               return;
@@ -124,12 +128,18 @@ export function creationGateway(
           },
         );
         req.on('error', reject);
+        req.once('close', () => {
+          if (!bodyStarted) reject(new Error());
+        });
         cancel = () => {
           reject(new Error());
           req.destroy();
         };
         deadline.addEventListener('abort', cancel, { once: true });
         const sendBody = () => {
+          if (stopped) return;
+          stopped = true;
+          const window = current();
           const now = Math.floor(Date.now() / 1000);
           if (
             deadline.aborted ||
@@ -145,6 +155,7 @@ export function creationGateway(
             return;
           }
           try {
+            bodyStarted = true;
             req.end(body);
           } catch {
             cancel?.();
@@ -158,7 +169,13 @@ export function creationGateway(
                 cancel?.();
                 return;
               }
-              sendBody();
+              if (deployment) {
+                if (!verifyClaim) {
+                  cancel?.();
+                  return;
+                }
+                void verifyClaim().then(sendBody, () => cancel?.());
+              } else sendBody();
             }),
           );
         } else sendBody();
@@ -166,9 +183,24 @@ export function creationGateway(
     } catch {
       throw new Error('Testnet exchange failed.');
     } finally {
+      stopped = true;
       if (cancel) deadline.removeEventListener('abort', cancel);
     }
   };
+
+  return exchange;
+}
+// The raw exchange stays private. Only the CLI composition supplies node:https.
+export function creationGateway(
+  request: (
+    method: 'getTransaction' | 'sendTransaction',
+    url: string,
+    options: RequestOptions,
+    receive: (res: IncomingMessage) => void,
+  ) => ClientRequest,
+) {
+  let window: { min: number; max: number; close: number } | undefined;
+  const exchange = boundedExchange(request, () => window);
   const rpc = lifecycleTransport(exchange);
   async function dispatch(
     p: Prepared,

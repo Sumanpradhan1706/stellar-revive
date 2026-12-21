@@ -1,3 +1,26 @@
+# SR-006C-R1
+
+The Windows default run passed 583 tests across 19 files. It preserves the previous 540 cases and adds 43 controlled regressions. Before correction, an inconsistent balance at one ledger reached the synthetic sender, conflicting transaction metadata produced both terminal outcomes, and a rejected transport could still write a delayed body. The [execution suite](../packages/stellar-adapter/deployment-execution.test.ts) checks these cases, header continuity, source sequence metadata, reservation retention and interruption.
+
+The same opt-in command below passed 213 deployment tests with the verified WASM. One additional isolated Node process loads the compiled coordinator and deployment socket, supplies a valid synthetic approval, and verifies that neither production route can issue a request. No live RPC, host simulation or owner signature was used.
+
+# SR-006C
+
+[PR #7](https://github.com/Sumanpradhan1706/stellar-revive/pull/7) at `59fada9ee50256ffc289022b22915dc1ae50057a` passed [three TypeScript jobs](https://github.com/Sumanpradhan1706/stellar-revive/actions/runs/50875062793) and [payment](https://github.com/Sumanpradhan1706/stellar-revive/actions/runs/50875062895). Merge `a21bc5046505af84062731520972b320027826bd` passed [three TypeScript jobs](https://github.com/Sumanpradhan1706/stellar-revive/actions/runs/50875647839) and [payment](https://github.com/Sumanpradhan1706/stellar-revive/actions/runs/50875647548). These jobs cover the baseline. SR-006C has local verification only.
+
+The Windows run passed 540 default tests across 19 files, including 458 existing cases and 82 [execution tests](../packages/stellar-adapter/deployment-execution.test.ts). The classic subset passed 129. The deployment suites passed 169 with the verified payment WASM, including four CLI cases on simulated protocols 27 and 30 and two compiled-process races. The artifact suite passed nine cases with the authenticated WASM and inspection report. These overlapping runs are separate. For the deployment integration run, use the SR-006A/B fixture location below after building the workspace.
+
+```powershell
+$env:SR_VERIFY_DEPLOYMENT = '1'
+try {
+  node node_modules/pnpm/bin/pnpm.cjs exec vitest run packages/stellar-adapter/deployment.test.ts packages/stellar-adapter/deployment-execution.test.ts
+} finally {
+  Remove-Item Env:SR_VERIFY_DEPLOYMENT
+}
+```
+
+RPC responses, journal interruptions and TLS are controlled. No compatible local host was available. [Live execution remains disabled](DEPLOYMENT_EXECUTION.md#evidence-boundary).
+
 # SR-006A/B
 
 Baseline `d920f6aa6415408bf71f953a315a08a546453e4f` includes `8a16f786f788bcd246786778e3bc1bad28c4c996`. PR #6 [TypeScript](https://github.com/Sumanpradhan1706/stellar-revive/actions/runs/50806467193) and [payment](https://github.com/Sumanpradhan1706/stellar-revive/actions/runs/50806467169) passed, as did merged main [TypeScript](https://github.com/Sumanpradhan1706/stellar-revive/actions/runs/50807105180) and [payment](https://github.com/Sumanpradhan1706/stellar-revive/actions/runs/50807105158). These eight jobs cover SR-005 only.
