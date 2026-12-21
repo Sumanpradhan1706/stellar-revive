@@ -2,6 +2,12 @@
 
 The CLI maintains an append-only history under `.revive/transactions/testnet-<source-public-address>/<number>/record.json`. Friendbot reservation files remain separate. The source public identity and network determine contention across projects, aliases and transaction hashes. Different sources can progress independently.
 
+## Version 4 deployment attempts
+
+[SR-006C](DEPLOYMENT_EXECUTION.md) adds a strict `SorobanDeployment` intent containing the public source, validity and canonical unsigned `sr006-prepared-2` snapshot. This permits independent reconstruction after restart. The digest covers the original preparation including its trailing newline. A separate digest identifies the signed base64 text. No signature is saved. The reader checks the exact deployment body at each reservation, recomputes the preparation digest and validates subsequent links and transitions. Only blocked v4 records carry a diagnostic.
+
+The 16 KiB cap applies only to v4 because uploads contain unsigned WASM XDR. Versions 1 through 3 keep the 4096-byte limit and original encodings. Upgrade all cooperating readers together. Unknown versions and broken or missing claims fail closed. Never migrate older histories or start another journal around a reservation. Local claims coordinate processes sharing one trusted directory. Checksums cannot detect wholesale rollback of that directory from backup. Older reserved and blocked states remain absorbing for recovery.
+
 ## Version 1
 
 Each canonical UTF-8 record contains `data` and its SHA-256 checksum. Data includes a UUID, complete public intent (network, project, logical names, public addresses, starting stroops, fee and lifetime), transaction hash, preparation digest, SHA-256 of the canonical signed base64 text, expected next source sequence as a decimal string, time bounds, observation ledger and close time, creation and update times in Unix seconds, state, optional confirmation ledger and inclusion time (`includedAt`) and previous record checksum. The signed envelope and private signing credentials are never journaled.

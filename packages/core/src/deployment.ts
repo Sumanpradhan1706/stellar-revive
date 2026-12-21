@@ -112,7 +112,12 @@ export function deploymentSource(
   return e;
 }
 
-const deploymentRecord = z.strictObject({
+export const deploymentAnchor = z.strictObject({
+  headerHash: hex,
+  previousHash: hex,
+  accountHash: hex,
+});
+export const deploymentRecord = z.strictObject({
   version: z.literal('sr006-prepared-2'),
   operation: z.enum(['upload', 'create']),
   intent: settings.required(),
@@ -124,11 +129,44 @@ const deploymentRecord = z.strictObject({
     ledger: z.number().int().positive(),
     code: z.enum(['active', 'missing']),
     instance: z.literal('missing'),
+    anchor: deploymentAnchor.optional(),
   }),
   transactionData: z.string(),
   unsignedXdr: z.string(),
   hash: hex,
 });
+export type PreparedDeployment = z.infer<typeof deploymentRecord>;
+
+// Preserve the sr006-prepared-2 CLI field order to bind a reconstructed
+// journal snapshot to the original file digest, including its trailing LF.
+export function deploymentText(p: PreparedDeployment) {
+  const {
+    version,
+    operation,
+    intent,
+    source,
+    observation,
+    minTime,
+    maxTime,
+    transactionData,
+    unsignedXdr,
+    hash,
+  } = deploymentRecord.parse(p);
+  return (
+    JSON.stringify({
+      version,
+      operation,
+      intent,
+      source,
+      observation,
+      minTime,
+      maxTime,
+      transactionData,
+      unsignedXdr,
+      hash,
+    }) + '\n'
+  );
+}
 export function reviewedDeployment(
   text: string,
   digest: string,

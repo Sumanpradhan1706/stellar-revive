@@ -203,6 +203,9 @@ const artifacts = z.discriminatedUnion('version', [
   changeArtifactSchema,
 ]);
 export interface TransactionAdapter {
+  validateDeployment?: (
+    p: import('./deployment.js').PreparedDeployment,
+  ) => void;
   valid: ValidateAddress;
   source: (address: string) => Promise<unknown>;
   build: (input: BodyInput) => { unsignedXdr: string; hash: string };

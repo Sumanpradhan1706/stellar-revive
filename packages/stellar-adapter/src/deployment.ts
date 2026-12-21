@@ -16,6 +16,7 @@ import {
   xdr,
 } from '@stellar/stellar-sdk';
 import {
+  validatedHeader,
   ledgerBatch,
   observeCreation,
   request,
@@ -112,13 +113,13 @@ export async function observeDeployment(i: Intent, signal: AbortSignal) {
   checkPaymentIntent(i);
   check(deploymentAddress(i.source, i.salt) === i.expectedAddress);
   const k = keys(i);
-  const { source, deploymentProtocol: observed } = await observeCreation(
-    i.source,
-    undefined,
-    signal,
-    undefined,
-    true,
-  );
+  const {
+    source,
+    headerHash,
+    previousHash,
+    accountHash,
+    deploymentProtocol: observed,
+  } = await observeCreation(i.source, undefined, signal, undefined, true);
   const batch = await ledgerBatch(
     [encode(k.instance), encode(k.code)],
     signal,
@@ -151,8 +152,10 @@ export async function observeDeployment(i: Intent, signal: AbortSignal) {
         d.val.type === 'scvContractInstance',
     );
   }
+  check(accountHash);
   return {
     source,
+    anchor: { headerHash, previousHash, accountHash },
     observation: {
       protocol,
       ledger: source.ledger,
@@ -162,16 +165,18 @@ export async function observeDeployment(i: Intent, signal: AbortSignal) {
   } as const;
 }
 
-function expected(i: Intent, kind: OperationKind, wasm: Uint8Array) {
+function expected(i: Intent, kind: OperationKind, wasm?: Uint8Array) {
   checkPaymentIntent(i);
   check(deploymentAddress(i.source, i.salt) === i.expectedAddress);
 
-  check(
-    sha(wasm).equals(hex(i.wasmHash)) &&
-      WebAssembly.validate(Uint8Array.from(wasm)),
-  );
+  if (wasm !== undefined)
+    check(
+      sha(wasm).equals(hex(i.wasmHash)) &&
+        WebAssembly.validate(Uint8Array.from(wasm)),
+    );
   const k = keys(i);
-  if (kind === 'upload')
+  if (kind === 'upload') {
+    check(wasm);
     return {
       op: Operation.uploadContractWasm({ wasm }),
       func: xdr.HostFunction.hostFunctionTypeUploadContractWasm(wasm),
@@ -180,6 +185,7 @@ function expected(i: Intent, kind: OperationKind, wasm: Uint8Array) {
       reads: [],
       write: k.code,
     };
+  }
   check(kind === 'create');
   const args = [
     new Address(i.admin).toScVal(),
@@ -244,6 +250,7 @@ function draft(input: Input, wasm: Uint8Array) {
       minTime > 0 &&
       maxTime <= 4294967295,
   );
+  check(wasm instanceof Uint8Array);
   const policy = expected(i, operation, wasm);
   const tx = new TransactionBuilder(new Account(i.source, source.sequence), {
     fee: source.baseFeeStroops,
@@ -354,6 +361,57 @@ export function assembleDeployment(
   response: unknown,
 ) {
   const { tx, policy } = draft(input, wasm);
+  const { latestLedger, transactionData, minResourceFee, auth, data } =
+    simulation(input, policy, wasm, response, false);
+  const assembled = rpc
+    .assembleTransaction(tx, {
+      id: 'deployment',
+      latestLedger,
+      transactionData,
+      minResourceFee,
+      results: [{ auth, xdr: encode(policy.result) }],
+    })
+    .build();
+  const unsignedXdr = assembled.toXDR();
+  const actual = envelope(unsignedXdr);
+  const target = body(input, policy, data);
+  check(
+    actual.signatures.length === 0 &&
+      encode(actual.tx) === encode(target) &&
+      hashOf(target).equals(assembled.hash()),
+  );
+  return { transactionData, unsignedXdr, hash: hashOf(target).toString('hex') };
+}
+
+function initialized(input: Input, instance: xdr.ScContractInstance) {
+  const storage = instance.storage;
+  const fields = [
+    ['Admin', new Address(input.intent.admin).toScVal()],
+    ['Amount', nativeToScVal(BigInt(input.intent.amount), { type: 'i128' })],
+    ['Count', xdr.ScVal.scvU64(0n)],
+  ] as const;
+  if (!storage || storage.length !== fields.length) return false;
+  for (const [name, value] of fields) {
+    const key = xdr.ScVal.scvVec([xdr.ScVal.scvSymbol(name)]);
+    if (
+      !storage.some(
+        (pair) =>
+          encode(pair.key) === encode(key) &&
+          encode(pair.val) === encode(value),
+      )
+    )
+      return false;
+  }
+
+  return true;
+}
+function simulation(
+  input: Input,
+  policy: ReturnType<typeof expected>,
+  wasm: Uint8Array,
+  response: unknown,
+  enforce: boolean,
+) {
   check(
     object(response) &&
       Object.keys(response).every((k) =>
@@ -389,8 +447,11 @@ export function assembleDeployment(
   );
   const auth = policy.auth.map(encode);
   check(
-    JSON.stringify(row.auth === undefined ? [] : row.auth) ===
-      JSON.stringify(auth),
+    (enforce &&
+      (row.auth === undefined ||
+        (Array.isArray(row.auth) && row.auth.length === 0))) ||
+      JSON.stringify(row.auth === undefined ? [] : row.auth) ===
+        JSON.stringify(auth),
   );
   if (events !== undefined) {
     check(Array.isArray(events) && events.length <= 64);
@@ -421,68 +482,71 @@ export function assembleDeployment(
     );
     const after = xdr.LedgerEntry.fromXdr(change.after, 'base64');
     check(encode(after) === change.after);
-    const entry = after.data;
-    if (input.operation === 'upload') {
+    verifyEffect(input, after.data, wasm);
+  }
+  return { latestLedger, transactionData, minResourceFee, auth, row, data };
+}
+function verifyEffect(
+  input: Input,
+  entry: xdr.LedgerEntryData,
+  wasm?: Uint8Array,
+) {
+  if (input.operation === 'upload') {
+    check(
+      entry.type === 'contractCode' &&
+        hex(input.intent.wasmHash).equals(entry.value.hash.toBytes()) &&
+        sha(entry.value.code).equals(hex(input.intent.wasmHash)) &&
+        (!wasm || Buffer.from(wasm).equals(entry.value.code)),
+    );
+  } else {
+    check(
+      entry.type === 'contractData' &&
+        entry.value.val.type === 'scvContractInstance' &&
+        encode(entry.value.contract) ===
+          encode(new Address(input.intent.expectedAddress).toScAddress()) &&
+        entry.value.key.type === 'scvLedgerKeyContractInstance' &&
+        entry.value.durability === xdr.ContractDataDurability.persistent,
+    );
+    // The reviewed constructor writes only these three instance keys.
+    check(initialized(input, entry.value.val.instance));
+    const executable = entry.value.val.instance.executable;
+    check(
+      executable.type === 'contractExecutableWasm' &&
+        hex(input.intent.wasmHash).equals(executable.wasmHash.toBytes()),
+    );
+  }
+}
+// Only a newly created resource and its own TTL are supported.
+export function verifyChanges(
+  p: Prepared,
+  ledger: number,
+  changes: xdr.LedgerEntryChange[],
+) {
+  const k = keys(p.intent);
+  const write = p.operation === 'upload' ? k.code : k.instance;
+  let resource = false,
+    lifetime = false;
+  for (const change of changes) {
+    check(
+      change.type === 'ledgerEntryCreated' &&
+        change.created.lastModifiedLedgerSeq === ledger &&
+        change.created.ext.type === 'v0',
+    );
+    const data = change.created.data;
+    if (data.type === 'ttl') {
       check(
-        entry.type === 'contractCode' &&
-          hex(input.intent.wasmHash).equals(entry.value.hash.toBytes()) &&
-          Buffer.from(wasm).equals(entry.value.code),
+        !lifetime &&
+          sha(write.toXdr()).equals(data.value.keyHash.toBytes()) &&
+          data.value.liveUntilLedgerSeq > ledger,
       );
+      lifetime = true;
     } else {
-      check(
-        entry.type === 'contractData' &&
-          entry.value.val.type === 'scvContractInstance' &&
-          encode(entry.value.contract) ===
-            encode(new Address(input.intent.expectedAddress).toScAddress()) &&
-          entry.value.key.type === 'scvLedgerKeyContractInstance' &&
-          entry.value.durability === xdr.ContractDataDurability.persistent,
-      );
-      // The reviewed constructor writes only these three instance keys.
-      const storage = entry.value.val.instance.storage;
-      const fields = [
-        ['Admin', new Address(input.intent.admin).toScVal()],
-        [
-          'Amount',
-          nativeToScVal(BigInt(input.intent.amount), { type: 'i128' }),
-        ],
-        ['Count', xdr.ScVal.scvU64(0n)],
-      ] as const;
-      check(storage && storage.length === fields.length);
-      for (const [name, value] of fields) {
-        const key = xdr.ScVal.scvVec([xdr.ScVal.scvSymbol(name)]);
-        check(
-          storage.some(
-            (pair) =>
-              encode(pair.key) === encode(key) &&
-              encode(pair.val) === encode(value),
-          ),
-        );
-      }
-      const executable = entry.value.val.instance.executable;
-      check(
-        executable.type === 'contractExecutableWasm' &&
-          hex(input.intent.wasmHash).equals(executable.wasmHash.toBytes()),
-      );
+      check(!resource);
+      verifyEffect(p, data);
+      resource = true;
     }
   }
-  const assembled = rpc
-    .assembleTransaction(tx, {
-      id: 'deployment',
-      latestLedger,
-      transactionData,
-      minResourceFee,
-      results: [{ auth, xdr: row.xdr }],
-    })
-    .build();
-  const unsignedXdr = assembled.toXDR();
-  const actual = envelope(unsignedXdr);
-  const target = body(input, policy, data);
-  check(
-    actual.signatures.length === 0 &&
-      encode(actual.tx) === encode(target) &&
-      hashOf(target).equals(assembled.hash()),
-  );
-  return { transactionData, unsignedXdr, hash: hashOf(target).toString('hex') };
+  check(resource && lifetime);
 }
 export async function simulateDeployment(
   input: Input,
@@ -501,6 +565,145 @@ export async function simulateDeployment(
   const assembled = assembleDeployment(input, wasm, response);
   signal.throwIfAborted();
   return assembled;
+}
+export type Prepared = Input & {
+  transactionData: string;
+  unsignedXdr: string;
+  hash: string;
+};
+export function validateDeployment(p: Prepared) {
+  deploymentProtocol(p.observation.protocol);
+  const original = envelope(p.unsignedXdr);
+  const op = original.tx.operations[0]?.body;
+  check(op?.type === 'invokeHostFunction');
+  const f = op.value.hostFunction;
+  const policy = expected(
+    p.intent,
+    p.operation,
+    f.type === 'hostFunctionTypeUploadContractWasm' ? f.wasm : undefined,
+  );
+  const target = body(p, policy, resources(p, policy, p.transactionData));
+  check(
+    !original.signatures.length &&
+      encode(original.tx) === encode(target) &&
+      hashOf(target).toString('hex') === p.hash,
+  );
+  return policy.result;
+}
+export async function deploymentNetwork(p: Prepared, signal: AbortSignal) {
+  const identity = await request('getNetwork', undefined, signal);
+  const protocol = deploymentProtocol(p.observation.protocol);
+  check(
+    identity.passphrase === Networks.TESTNET &&
+      (identity.protocolVersion === protocol ||
+        identity.protocolVersion === String(protocol)),
+  );
+}
+export async function recheckDeployment(
+  p: Prepared,
+  wasm: Uint8Array,
+  signed: string,
+  signal: AbortSignal,
+) {
+  verifyDeployment(p, wasm, signed);
+  const fresh = await observeDeployment(p.intent, signal);
+  check(
+    fresh.observation.protocol === p.observation.protocol &&
+      fresh.observation.instance === 'missing' &&
+      fresh.observation.code === p.observation.code,
+  );
+  await deploymentNetwork(p, signal);
+  const reply = await request(
+    'simulateTransaction',
+    p.unsignedXdr,
+    signal,
+    'enforce',
+  );
+  const checked = simulation(
+    { ...p, source: fresh.source },
+    expected(p.intent, p.operation, wasm),
+    wasm,
+    reply,
+    true,
+  );
+  check(checked.transactionData === p.transactionData);
+  signal.throwIfAborted();
+  return fresh;
+}
+export async function deploymentEffects(
+  p: Prepared,
+  ledger: number,
+  signal: AbortSignal,
+) {
+  validateDeployment(p);
+  const k = keys(p.intent);
+  const batch = await ledgerBatch(
+    [encode(k.code), encode(k.instance)],
+    signal,
+    true,
+  );
+  check(batch.protocol === p.observation.protocol && batch.ledger >= ledger);
+  const header = validatedHeader(
+    await request('getLatestLedger', undefined, signal),
+    batch.protocol,
+    true,
+  );
+  const age = Math.floor(Date.now() / 1000) - Number(header.scpValue.closeTime);
+  check(header.ledgerSeq === batch.ledger && age >= 0 && age <= 30);
+  const code = batch.decoded.get(encode(k.code)),
+    row = batch.decoded.get(encode(k.instance));
+  const hash = hex(p.intent.wasmHash);
+  const currentCode = !code
+    ? 'absent'
+    : code.data.type !== 'contractCode' ||
+        !hash.equals(code.data.value.hash.toBytes()) ||
+        !sha(code.data.value.code).equals(hash)
+      ? 'mismatch'
+      : !code.liveUntilLedgerSeq || code.liveUntilLedgerSeq <= batch.ledger
+        ? 'lifetime-unverified'
+        : 'verified';
+  let currentInstance = 'absent',
+    initialization = 'unverified';
+  if (row) {
+    currentInstance = 'mismatch';
+    if (row.data.type === 'contractData') {
+      const d = row.data.value;
+      if (
+        encode(d.contract) === encode(k.instance.value.contract) &&
+        d.key.type === 'scvLedgerKeyContractInstance' &&
+        d.durability === xdr.ContractDataDurability.persistent &&
+        d.val.type === 'scvContractInstance'
+      ) {
+        const instance = d.val.instance,
+          e = instance.executable;
+        if (
+          e.type === 'contractExecutableWasm' &&
+          hash.equals(e.wasmHash.toBytes())
+        ) {
+          currentInstance =
+            row.liveUntilLedgerSeq && row.liveUntilLedgerSeq > batch.ledger
+              ? 'verified'
+              : 'lifetime-unverified';
+          if (
+            p.operation === 'create' &&
+            currentInstance === 'verified' &&
+            currentCode === 'verified'
+          )
+            initialization = initialized(p, instance)
+              ? 'matches-constructor'
+              : 'different-or-changed';
+        }
+      }
+    }
+  }
+  return {
+    ledger: batch.ledger,
+    currentCode,
+    currentInstance,
+    initialization,
+    codeLiveUntil: code?.liveUntilLedgerSeq ?? null,
+    instanceLiveUntil: row?.liveUntilLedgerSeq ?? null,
+  };
 }
 export function verifyDeployment(
   input: Input & { transactionData: string; unsignedXdr: string; hash: string },

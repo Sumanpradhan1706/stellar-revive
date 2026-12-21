@@ -1,4 +1,6 @@
 import {
+  submitDeployment,
+  reconcileDeployment,
   artifactDigest,
   deploymentPlan,
   deploymentSource,
@@ -6,6 +8,8 @@ import {
   parseDeploymentRecord,
   reviewedDeployment,
 } from '@stellar-revive/core';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import type { Command } from 'commander';
 import type { CliIO } from './cli.js';
 import { readBindings } from './inspect.js';
@@ -82,10 +86,11 @@ async function execute(mode: Mode, file: string, o: Options) {
     await checkDeploymentOutput(o.out);
   }
   const signal = AbortSignal.timeout(32000);
-  const { source: raw, observation } = await adapter.observeDeployment(
-    intent,
-    signal,
-  );
+  const {
+    source: raw,
+    observation,
+    anchor,
+  } = await adapter.observeDeployment(intent, signal);
   const minTime = now();
   const source = deploymentSource(intent, raw, minTime);
   const candidate =
@@ -112,7 +117,7 @@ async function execute(mode: Mode, file: string, o: Options) {
     operation,
     intent,
     source,
-    observation: { ...observation, instance: 'missing' },
+    observation: { ...observation, instance: 'missing', anchor },
     minTime,
     maxTime: minTime + Number(intent.validitySeconds),
   } as const;
@@ -136,7 +141,144 @@ export function deploymentCommands(
   program: Command,
   io: CliIO,
   args: string[],
+  setStatus: (code: number) => void,
 ) {
+  const submit = program
+    .command('submit-deployment')
+    .description(
+      'Preview one signed Testnet deployment. Live execution is disabled.',
+    )
+    .argument('<blueprint>')
+    .requiredOption('--bindings <file>', 'Public bindings')
+    .requiredOption('--intent <file>', 'Pinned payment intent')
+    .requiredOption('--network <name>', 'testnet')
+    .requiredOption('--operation <kind>', 'upload or create')
+    .requiredOption('--prepared <file>', 'Original preparation')
+    .requiredOption('--signed <file>', 'External .signed.xdr')
+    .requiredOption('--digest <hex>', 'Original file SHA-256')
+    .requiredOption('--hash <hex>', 'Reviewed Testnet transaction hash')
+    .option(
+      '--confirm-testnet-deployment <hex>',
+      'Explicit approval hash. Execution remains disabled.',
+    )
+    .option('--json', 'Compact JSON');
+  const reconcile = program
+    .command('reconcile-deployment')
+    .description('Read Testnet deployment history by recorded hash.')
+    .requiredOption('--hash <hex>', 'Recorded Testnet transaction hash')
+    .option('--json', 'Compact JSON');
+  async function run(command: Command, file?: string) {
+    const o = command.opts<Record<string, string>>();
+    try {
+      const flags = args
+        .filter((a) => a.startsWith('--'))
+        .map((a) => a.split('=')[0]);
+      requireValue(
+        args[0] === command.name() &&
+          new Set(flags).size === flags.length &&
+          command.options
+            .filter((opt) => opt.mandatory)
+            .every(
+              (opt) =>
+                Object.hasOwn(o, opt.attributeName()) &&
+                command.getOptionValueSource(opt.attributeName()) === 'cli',
+            ) &&
+          command.options.every(
+            (opt) =>
+              !Object.hasOwn(o, opt.attributeName()) ||
+              flags.includes(opt.long),
+          ),
+      );
+      requireValue(
+        Object.hasOwn(o, 'hash') && o.hash && /^[a-f0-9]{64}$/.test(o.hash),
+      );
+      const git = promisify(execFile);
+      await git('git', ['check-ignore', '-q', '--', '.revive/transactions/']);
+      requireValue(
+        !(await git('git', ['ls-files', '--', '.revive/transactions/'])).stdout,
+      );
+      const journal = (await import('./journal.js')).transactionJournal();
+      const adapter = await import('@stellar-revive/stellar-adapter');
+      async function preview() {
+        const {
+          network,
+          operation,
+          digest,
+          hash,
+          bindings,
+          intent,
+          prepared,
+          signed,
+        } = o;
+        requireValue(
+          file &&
+            network === 'testnet' &&
+            (operation === 'upload' || operation === 'create') &&
+            digest &&
+            hash &&
+            bindings &&
+            intent &&
+            prepared &&
+            signed,
+        );
+        const confirmed = Object.hasOwn(o, 'confirmTestnetDeployment');
+        requireValue(
+          confirmed
+            ? o.confirmTestnetDeployment === hash
+            : !('confirmTestnetDeployment' in o),
+        );
+        const path = file;
+        const selected = { network, operation, digest, hash } as const;
+        return submitDeployment(
+          selected,
+          confirmed ? { ...selected, confirm: true } : undefined,
+          {
+            journal,
+            verifyDeployment: adapter.verifyDeployment,
+            recheckDeployment: adapter.recheckDeployment,
+            async load() {
+              const result = await deploymentPlan(
+                path,
+                await loadPlan(path),
+                await readBindings(bindings!),
+                await readBindings(intent!),
+                adapter.validClassicAddress,
+                adapter.deploymentAddress,
+              );
+              requireValue(result.pinned);
+              return {
+                ...result,
+                text: await readDeployment(prepared!, false),
+                signed: (await readDeployment(signed!, true)).replace(
+                  /\r?\n$/,
+                  '',
+                ),
+              };
+            },
+          },
+        );
+      }
+      const result =
+        command === submit
+          ? await preview()
+          : await reconcileDeployment(o.hash, {
+              journal,
+              deploymentHistory: adapter.deploymentHistory,
+              deploymentEffects: adapter.deploymentEffects,
+            });
+      setStatus(result.exit);
+      io.out(JSON.stringify(result, null, o.json ? undefined : 2) + '\n');
+    } catch {
+      setStatus(1);
+      io.err(
+        o.json
+          ? '{"state":"rejected","exit":1}\n'
+          : 'Deployment rejected. Check authorization, journal and fresh Testnet evidence.\n',
+      );
+    }
+  }
+  submit.action((file: string) => run(submit, file));
+  reconcile.action(() => run(reconcile));
   for (const [name, description] of Object.entries(commands)) {
     const command = program
       .command(name)

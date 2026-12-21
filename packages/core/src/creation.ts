@@ -84,7 +84,7 @@ export interface CreationServices {
     p: GuardedTransaction,
     signed: string,
     approval: Approval,
-    record: TransactionAttempt,
+    record: Exclude<TransactionAttempt, { version: 4 }>,
     signal: AbortSignal,
   ) => Promise<string>;
   history: (
@@ -494,6 +494,8 @@ export async function reconcileCreation(
     const snapshot = await s.journal.find(hash);
     if (!snapshot) return { ...base, state: 'attempt-not-found', exit: 1 };
     const a = snapshot.record;
+    if (a.version === 4)
+      return { ...base, state: 'use-reconcile-deployment', exit: 1 };
     if (terminal(a.state))
       return {
         ...base,
@@ -704,10 +706,10 @@ export async function submitCreation(
     current(verified, final.e, s.adapter);
     validWindow(p);
     attempted = true;
-    const ack = await bounded(
-      (signal) => s.dispatch(verified, signed, approval, active.record, signal),
-      8000,
-    );
+    const ack = await bounded((signal) => {
+      if (active.record.version === 4) throw new Error();
+      return s.dispatch(verified, signed, approval, active.record, signal);
+    }, 8000);
     const pending = ack === 'PENDING' || ack === 'DUPLICATE';
     held = await s.journal.append(
       active,

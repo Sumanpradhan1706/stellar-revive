@@ -7,6 +7,7 @@ import {
   TransactionBuilder,
   xdr,
 } from '@stellar/stellar-sdk';
+import { validateDeployment } from './deployment.js';
 import { validClassicAddress, sourceEvidence } from './accounts.js';
 
 // Structural inputs keep the adapter independent of core.
@@ -134,6 +135,7 @@ function verify(
   );
 }
 export const transactionAdapter = Object.freeze({
+  validateDeployment,
   valid: validClassicAddress,
   source: sourceEvidence,
   build,

@@ -1,5 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import {
+  deploymentRecord,
+  deploymentText,
+  parseDeploymentRecord,
+} from './deployment.js';
+import { name } from './schema.js';
 import { uniqueJson } from './bindings.js';
 import {
   artifactDigest,
@@ -88,6 +94,16 @@ const schema = z
   .discriminatedUnion('version', [
     v1,
     v1.extend({
+      version: z.literal(4),
+      intent: z.strictObject({
+        operation: z.literal('SorobanDeployment'),
+        sourceAddress: z.string(),
+        validForSeconds: positive,
+        prepared: deploymentRecord,
+      }),
+      diagnostic: blockDiagnostic.optional(),
+    }),
+    v1.extend({
       version: z.literal(2),
       state: z.literal('blocked'),
       diagnostic: blockDiagnostic,
@@ -100,7 +116,7 @@ const schema = z
   ])
   .refine(
     (a) =>
-      a.version !== 3 ||
+      (a.version !== 3 && a.version !== 4) ||
       (a.state === 'blocked') === (a.diagnostic !== undefined),
   );
 export type TransactionAttempt = z.infer<typeof schema>;
@@ -144,14 +160,38 @@ export function decodeRecord(
   prior: TransactionAttempt | undefined,
   adapter: TransactionAdapter,
 ) {
-  requireValid(Buffer.byteLength(text) <= 4096);
+  requireValid(Buffer.byteLength(text) <= 16384);
   const a = schema.parse((uniqueJson(text) as { data: unknown }).data);
   requireValid(
     encodeRecord(a) === text &&
       a.intent.sourceAddress === address &&
       a.previous === (prior ? checksum(prior) : null),
   );
-  if (a.version === 3) validateChangeIntent(a.intent, adapter.valid);
+  requireValid(a.version === 4 || Buffer.byteLength(text) <= 4096);
+  if (a.version === 4) {
+    const text = deploymentText(a.intent.prepared);
+    const p = parseDeploymentRecord(text);
+    requireValid(
+      adapter.valid(address) &&
+        p.intent.source === address &&
+        name.safeParse(p.intent.project).success &&
+        name.safeParse(p.intent.deployer).success &&
+        p.hash === a.hash &&
+        artifactDigest(text) === a.digest &&
+        String(BigInt(p.source.sequence) + 1n) === a.sequence &&
+        a.intent.validForSeconds === Number(p.intent.validitySeconds) &&
+        p.minTime === a.minTime &&
+        p.maxTime === a.maxTime &&
+        a.observedLedger >= p.source.ledger &&
+        (a.observedLedger === p.source.ledger
+          ? a.closeTime === p.source.closeTime
+          : a.closeTime > p.source.closeTime),
+    );
+    if (a.state === 'reserved') {
+      requireValid(adapter.validateDeployment);
+      adapter.validateDeployment(p);
+    }
+  } else if (a.version === 3) validateChangeIntent(a.intent, adapter.valid);
   else validateIntent(a.intent, adapter.valid);
   requireValid(
     BigInt(a.sequence) <= 9223372036854775807n &&
@@ -186,6 +226,7 @@ export function decodeRecord(
           BigInt(a.sequence) > BigInt(prior.sequence) &&
           a.createdAt >= prior.updatedAt),
     );
+    if (a.version === 4) return a;
     const body = adapter.build({
       intent: a.intent,
       evidence: { sequence: String(BigInt(a.sequence) - 1n) },
@@ -281,7 +322,7 @@ export function blockRecord(
 ): TransactionAttempt {
   return schema.parse({
     ...transition(prior, 'blocked', null, undefined, updatedAt),
-    version: prior.version === 3 ? 3 : 2,
+    version: prior.version === 4 ? 4 : prior.version === 3 ? 3 : 2,
     diagnostic,
   });
 }

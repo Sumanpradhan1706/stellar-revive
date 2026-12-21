@@ -76,7 +76,7 @@ Only the explicit `--confirm-testnet-funding` option enables a request. Use a di
 
 SR-005 adds [a payment-record sample](docs/SOROBAN_CONTRACTS.md), [offline WASM inspection](docs/WASM_ARTIFACTS.md) and [read-only Testnet contract inspection](docs/CONTRACT_INSPECTION.md). Records are attestations without token transfers or custody. The hosted payment job passed on PR #6 and merged main.
 
-SR-006A/B adds [Testnet deployment planning and unsigned preparation](docs/DEPLOYMENT_PREPARATION.md) for the reviewed payment WASM. Use `plan-deployment` offline, `inspect-deployment` for read-only evidence, `prepare-deployment` for simulation and `verify-deployment` for offline external signature checks. No deployment submission or direct contract call is available.
+SR-006A/B adds [Testnet deployment planning and unsigned preparation](docs/DEPLOYMENT_PREPARATION.md) for the reviewed payment WASM. Use `plan-deployment` offline, `inspect-deployment` for read-only evidence, `prepare-deployment` for simulation and `verify-deployment` for offline external signature checks. SR-006C adds [signed deployment preview and reconciliation](docs/DEPLOYMENT_EXECUTION.md) with `submit-deployment` and `reconcile-deployment`. Live deployment is disabled pending host verification and review. No direct contract call is available.
 
 After building the CLI and placing the release WASM as described in the sample guide, run the following from the repository root.
 

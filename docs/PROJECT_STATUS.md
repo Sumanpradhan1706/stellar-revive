@@ -1,5 +1,7 @@
 # Project status
 
+SR-006C starts at PR #7 merge `a21bc50`. The [baseline checks](VERIFICATION.md#sr-006c) cover SR-006A/B only.
+
 SR-006A/B starts at PR #6 merge `d920f6a`. Its four PR jobs and all four merged-main jobs passed. R1 verified Testnet protocol 30 and a canonical ledger header using SDK 17.5.0. No real-host deployment simulation has been verified.
 
 SR-005 starts from PR #4 merge `77b89fb`. All nine [SR-004C jobs passed](VERIFICATION.md#sr-005).
@@ -41,12 +43,12 @@ SR-004B started at `6ac29f0` on `feat/sr-004b-account-creation`. The owner confi
 ## In progress
 
 - SR-004C combines [inspection](ASSETS_AND_TRUSTLINES.md), [ChangeTrust preparation, signature verification and guarded submission](TRUSTLINE_CREATION.md). Controlled verification covers the shared engine. PR #4 merged.
-- [SR-006A/B](DEPLOYMENT_PREPARATION.md) covers payment planning, read-only readiness, simulated preparation and offline verification. Owner review and all guarded Soroban execution remain outstanding.
+- [SR-006A/B](DEPLOYMENT_PREPARATION.md) covers payment planning, read-only readiness, simulated preparation and offline verification. PR #7 merged. [SR-006C](DEPLOYMENT_EXECUTION.md) adds preview, controlled execution and reconciliation. Real-host verification and independent review remain outstanding.
 
 ## Planned
 
 - A future live demonstration requires a separate owner decision and fresh evidence. Reset recovery remains planned.
-- Local networks, recovery, guarded Soroban deployment and a dashboard remain planned.
+- Local networks, recovery, enabling live guarded Soroban deployment and a dashboard remain planned.
 
 ## Blocked
 

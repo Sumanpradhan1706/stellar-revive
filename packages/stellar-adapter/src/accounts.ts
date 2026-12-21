@@ -50,7 +50,12 @@ export async function request(
     | 'simulateTransaction',
   keys?: string[] | string,
   deadline?: AbortSignal,
+  authMode?: 'enforce',
 ) {
+  check(
+    authMode === undefined ||
+      (method === 'simulateTransaction' && authMode === 'enforce'),
+  );
   // TypeScript unions do not protect JavaScript callers or the wire method.
   switch (method) {
     case 'getNetwork':
@@ -92,7 +97,7 @@ export async function request(
           method,
           params:
             method === 'simulateTransaction'
-              ? { transaction: keys }
+              ? { transaction: keys, authMode }
               : keys
                 ? { keys }
                 : {},
@@ -556,6 +561,63 @@ export function observationFailure(error: unknown) {
   return undefined;
 }
 
+export function validatedHeader(
+  latest: Record<string, unknown>,
+  protocol: number | undefined,
+  deployment: boolean,
+  issuerSequenceTime = 0n,
+) {
+  const integrity = (condition: unknown) => {
+    if (!condition) throw new ObservationError('header-integrity');
+  };
+  check(
+    typeof latest.headerXdr === 'string' && latest.headerXdr.length <= 8192,
+  );
+  // Older RPC versions wrapped the header with its hash.
+  let header: xdr.LedgerHeader;
+  try {
+    header = xdr.LedgerHeader.fromXdr(latest.headerXdr, 'base64');
+    integrity(header.toXdr('base64') === latest.headerXdr);
+  } catch {
+    const history = xdr.LedgerHeaderHistoryEntry.fromXdr(
+      latest.headerXdr,
+      'base64',
+    );
+    integrity(
+      history.toXdr('base64') === latest.headerXdr &&
+        Buffer.from(history.hash.toBytes()).toString('hex') === latest.id,
+    );
+    header = history.header;
+  }
+  integrity(
+    createHash('sha256').update(header.toXdr()).digest('hex') === latest.id,
+  );
+  integrity(
+    issuerSequenceTime <= header.scpValue.closeTime &&
+      header.ledgerSeq === latest.sequence &&
+      (String(header.scpValue.closeTime) === latest.closeTime ||
+        (typeof latest.closeTime === 'number' &&
+          Number.isSafeInteger(latest.closeTime) &&
+          BigInt(latest.closeTime) === header.scpValue.closeTime)) &&
+      header.ledgerVersion === latest.protocolVersion &&
+      protocol === header.ledgerVersion,
+  );
+  if (deployment) {
+    const ext = header.scpValue.ext;
+    if (
+      ext.type === 'stellarValueSignedMs' ||
+      ext.type === 'stellarValueEmptyTxSetMs'
+    ) {
+      const ms =
+        ext.type === 'stellarValueSignedMs'
+          ? ext.signedMsValue.closeTimeMs
+          : ext.proposedMsValue.closeTimeMs;
+      integrity(protocol === 30 && ms / 1000n === header.scpValue.closeTime);
+    }
+  }
+
+  return header;
+}
 export async function observeCreation(
   address: string,
   destination?: string,
@@ -640,54 +702,12 @@ export async function observeCreation(
   }
   try {
     const latest = await request('getLatestLedger', undefined, deadline);
-    const integrity = (condition: unknown) => {
-      if (!condition) throw new ObservationError('header-integrity');
-    };
-    check(
-      typeof latest.headerXdr === 'string' && latest.headerXdr.length <= 8192,
+    const header = validatedHeader(
+      latest,
+      protocol,
+      deployment,
+      issuerSequenceTime,
     );
-    // Older RPC versions wrapped the header with its hash.
-    let header: xdr.LedgerHeader;
-    try {
-      header = xdr.LedgerHeader.fromXdr(latest.headerXdr, 'base64');
-      integrity(header.toXdr('base64') === latest.headerXdr);
-    } catch {
-      const history = xdr.LedgerHeaderHistoryEntry.fromXdr(
-        latest.headerXdr,
-        'base64',
-      );
-      integrity(
-        history.toXdr('base64') === latest.headerXdr &&
-          Buffer.from(history.hash.toBytes()).toString('hex') === latest.id,
-      );
-      header = history.header;
-    }
-    integrity(
-      createHash('sha256').update(header.toXdr()).digest('hex') === latest.id,
-    );
-    integrity(
-      issuerSequenceTime <= header.scpValue.closeTime &&
-        header.ledgerSeq === latest.sequence &&
-        (String(header.scpValue.closeTime) === latest.closeTime ||
-          (typeof latest.closeTime === 'number' &&
-            Number.isSafeInteger(latest.closeTime) &&
-            BigInt(latest.closeTime) === header.scpValue.closeTime)) &&
-        header.ledgerVersion === latest.protocolVersion &&
-        protocol === header.ledgerVersion,
-    );
-    if (deployment) {
-      const ext = header.scpValue.ext;
-      if (
-        ext.type === 'stellarValueSignedMs' ||
-        ext.type === 'stellarValueEmptyTxSetMs'
-      ) {
-        const ms =
-          ext.type === 'stellarValueSignedMs'
-            ? ext.signedMsValue.closeTimeMs
-            : ext.proposedMsValue.closeTimeMs;
-        integrity(protocol === 30 && ms / 1000n === header.scpValue.closeTime);
-      }
-    }
     if (account.signers.length)
       throw new ObservationError('source-authorization');
     if (account.numSubEntries) throw new ObservationError('balance-reserve');
@@ -717,7 +737,13 @@ export async function observeCreation(
       throw new ObservationError('destination-unknown');
     const pair = {
       ...(deployment
-        ? { deploymentProtocol: deploymentProtocol(protocol) }
+        ? {
+            deploymentProtocol: deploymentProtocol(protocol),
+            accountHash: createHash('sha256')
+              .update(account.toXdr())
+              .update(String(lastModified))
+              .digest('hex'),
+          }
         : {}),
       headerHash: String(latest.id),
       previousHash: Buffer.from(header.previousLedgerHash.toBytes()).toString(

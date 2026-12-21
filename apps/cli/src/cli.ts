@@ -37,6 +37,8 @@ export async function runCli(
   program.exitOverride().configureOutput({
     writeOut: io.out,
     writeErr: [
+      'submit-deployment',
+      'reconcile-deployment',
       'plan-deployment',
       'inspect-deployment',
       'prepare-deployment',
@@ -49,7 +51,9 @@ export async function runCli(
       ? () => io.err('Invalid transaction arguments. See command help.\n')
       : io.err,
   });
-  deploymentCommands(program, io, args);
+  deploymentCommands(program, io, args, (code) => {
+    status = code;
+  });
   transactionCommands(program, io, transactionSource);
   creationCommands(
     program,
