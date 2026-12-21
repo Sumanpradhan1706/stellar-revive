@@ -4,7 +4,7 @@ import {
   type TrustlineQuery,
   type ProvisioningPlan,
 } from './planner.js';
-import { parseBindings, type ValidateAddress } from './bindings.js';
+import { parseInspectionBindings, type ValidateAddress } from './bindings.js';
 
 const ledger = z.number().int().positive().max(4294967295);
 const balance = z
@@ -173,7 +173,131 @@ function describeLine(
         : 'trustline-unauthorized',
   } as const;
 }
+const hash = z.string().regex(/^[a-f0-9]{64}$/);
+const entry = {
+  ledger,
+  modified: ledger,
+  liveUntilLedgerSeq: ledger.nullable(),
+};
+const hashed = z.strictObject({ ...entry, hash });
+const address = z.string();
+const contractEvidence = z.discriminatedUnion('kind', [
+  z.strictObject({
+    address,
+    kind: z.literal('unknown'),
+    reason: failure,
+    instance: hashed.optional(),
+  }),
+  z.strictObject({ address, kind: z.literal('missing-instance'), ledger }),
+  z.strictObject({
+    address,
+    kind: z.literal('unsupported'),
+    executable: z.enum([
+      'contractExecutableStellarAsset',
+      'contractExecutableExternalRef',
+    ]),
+    instance: z.strictObject(entry),
+  }),
+  z.strictObject({
+    address,
+    kind: z.literal('missing-code'),
+    instance: hashed,
+    codeLedger: ledger,
+  }),
+  z.strictObject({
+    address,
+    kind: z.literal('wasm'),
+    instance: hashed,
+    code: hashed,
+  }),
+]);
+export type ContractEvidence = z.infer<typeof contractEvidence>;
+type ContractRead = {
+  address: string;
+  expectedHash: string | null;
+  evidence: ContractEvidence;
+};
+type ContractState = 'present' | 'absent' | 'unknown';
+function describeContract(
+  input: ContractRead,
+  deployer: Observation | undefined,
+) {
+  const parsed = contractEvidence.safeParse(input.evidence);
+  const invalid = {
+    kind: 'unknown',
+    address: input.address,
+    reason: 'invalid-rpc-response',
+  } as const;
+  let e: ContractEvidence =
+    parsed.success && parsed.data.address === input.address
+      ? parsed.data
+      : invalid;
+  for (const item of [
+    'instance' in e ? e.instance : undefined,
+    'code' in e ? e.code : undefined,
+  ]) {
+    if (
+      item &&
+      (item.modified > item.ledger ||
+        (item.liveUntilLedgerSeq !== null &&
+          item.liveUntilLedgerSeq < item.ledger))
+    )
+      e = invalid;
+  }
+  if (e.kind === 'wasm' && e.instance.hash !== e.code.hash) e = invalid;
+  const instanceLedger =
+    e.kind === 'missing-instance' ? e.ledger : e.instance?.ledger;
+  const codeLedger =
+    e.kind === 'wasm'
+      ? e.code.ledger
+      : e.kind === 'missing-code'
+        ? e.codeLedger
+        : undefined;
+  const deployerLedger =
+    deployer && 'ledger' in deployer ? deployer.ledger : undefined;
+  const inconsistent = [codeLedger, deployerLedger].some(
+    (l) =>
+      l !== undefined && instanceLedger !== undefined && l !== instanceLedger,
+  );
+  const state: ContractState =
+    e.kind === 'unknown' || inconsistent
+      ? 'unknown'
+      : e.kind === 'missing-instance'
+        ? 'absent'
+        : 'present';
+  const reason =
+    e.kind === 'unknown'
+      ? e.reason
+      : inconsistent
+        ? 'ledger-mismatch'
+        : e.kind === 'missing-instance'
+          ? 'no-active-instance'
+          : e.kind === 'unsupported'
+            ? 'unsupported-executable'
+            : e.kind === 'missing-code'
+              ? 'no-active-code'
+              : !input.expectedHash
+                ? 'artifact-unavailable'
+                : input.expectedHash === e.code.hash
+                  ? 'code-match'
+                  : 'code-different';
+  return {
+    state,
+    reason,
+    evidence: e,
+    expectedHash: input.expectedHash,
+    deployerState: deployer?.state ?? 'unknown',
+    applicationState: 'unverified',
+    archiveHistory: 'unknown',
+  } as const;
+}
 export interface AccountInspector {
+  validContract?: ValidateAddress;
+  contract?: (
+    network: string,
+    address: string,
+    signal: AbortSignal,
+  ) => Promise<ContractEvidence>;
   trustlines?: (
     network: string,
     queries: TrustlineQuery[],
@@ -192,6 +316,7 @@ export function reconcile(
   observations: readonly Observation[],
   valid: ValidateAddress,
   lineResults?: ReadonlyMap<string, TrustlineResult>,
+  contractReads?: ReadonlyMap<string, ContractRead>,
 ) {
   const types = new Map<string, string>(plan.steps.map((s) => [s.id, s.type]));
   const seen = new Map<string, Observation>();
@@ -230,6 +355,39 @@ export function reconcile(
       seen.get(id) ??
       ({ id, type, state: 'unknown', reason: 'observation-missing' } as const);
     const blockedBy = dependencies.filter((d) => !ready.has(d));
+    if (
+      item.state === 'not-inspected' &&
+      step.type === 'contract' &&
+      contractReads
+    ) {
+      const read = contractReads.get(id);
+      if (!read) {
+        summary['not-inspected']++;
+        return {
+          ...item,
+          reason: 'contract-unbound',
+          blockedBy,
+          recommendation: 'deferred',
+        } as const;
+      }
+      const details = describeContract(
+        read,
+        seen.get('account:' + step.config.deployer),
+      );
+      summary[details.state]++;
+      // Matching code never satisfies an application-state dependency.
+      return {
+        id,
+        type: 'contract',
+        ...details,
+        blockedBy,
+        recommendation: blockedBy.length
+          ? 'blocked-dependency'
+          : details.reason === 'code-match'
+            ? 'verify-application-state'
+            : 'review-contract',
+      } as const;
+    }
     if (item.state === 'not-inspected' && step.type === 'asset') {
       summary['not-inspected']++;
       const identity = assets.get(step.config.name);
@@ -332,8 +490,14 @@ export async function inspectPlan(
   plan: ProvisioningPlan,
   source: string,
   inspector: AccountInspector,
+  artifactHash?: (name: string, path: string) => Promise<string>,
 ) {
-  const bindings = parseBindings(source, plan, inspector.valid);
+  const { accounts: bindings, contracts } = parseInspectionBindings(
+    source,
+    plan,
+    inspector.valid,
+    inspector.validContract,
+  );
   const { lines } = resolveClassic(plan, bindings, inspector.valid);
   const results = bindings.size
     ? await inspector.lookup(plan.network, [...bindings.values()].sort())
@@ -394,5 +558,31 @@ export async function inspectPlan(
     inspector.trustlines && queries.length
       ? await inspector.trustlines(plan.network, queries)
       : undefined;
-  return reconcile(plan, observations, inspector.valid, lineResults);
+  const reads = new Map<string, ContractRead>();
+  const deadline = AbortSignal.timeout(32000);
+  for (const step of plan.steps) {
+    if (step.type !== 'contract') continue;
+    const address = contracts.get(step.config.name);
+    if (!address) continue;
+    let expectedHash: string | null = null;
+    if (artifactHash) {
+      try {
+        expectedHash = hash.parse(
+          await artifactHash(step.config.name, step.config.wasm),
+        );
+      } catch {
+        /* Evidence remains useful without a local build. */
+      }
+    }
+    const evidence: ContractEvidence =
+      deadline.aborted || !inspector.contract
+        ? {
+            address,
+            kind: 'unknown',
+            reason: deadline.aborted ? 'rpc-timeout' : 'rpc-unavailable',
+          }
+        : await inspector.contract(plan.network, address, deadline);
+    reads.set(step.id, { address, expectedHash, evidence });
+  }
+  return reconcile(plan, observations, inspector.valid, lineResults, reads);
 }

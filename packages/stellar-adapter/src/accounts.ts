@@ -33,6 +33,7 @@ async function request(
   keys?: string[],
   deadline?: AbortSignal,
 ) {
+  if (deadline?.aborted) throw new FailureError('rpc-timeout');
   const id = randomInt(1, 2147483647);
   const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
   const signal = deadline ? AbortSignal.any([timeout, deadline]) : timeout;
@@ -104,7 +105,11 @@ function sponsorshipOf(entry: Record<string, unknown>) {
     ? ('sponsored' as const)
     : ('unsponsored' as const);
 }
-async function ledgerBatch(keys: string[], deadline?: AbortSignal) {
+async function ledgerBatch(
+  keys: string[],
+  deadline?: AbortSignal,
+  soroban = false,
+) {
   const requested = new Set(keys);
   check(
     keys.length > 0 && keys.length <= 100 && requested.size === keys.length,
@@ -140,6 +145,7 @@ async function ledgerBatch(keys: string[], deadline?: AbortSignal) {
     {
       data: xdr.LedgerEntryData;
       modified: number;
+      liveUntilLedgerSeq: number | null;
       sponsorship: ReturnType<typeof sponsorshipOf>;
     }
   >();
@@ -158,7 +164,13 @@ async function ledgerBatch(keys: string[], deadline?: AbortSignal) {
         typeof entry.key === 'string' &&
         typeof entry.xdr === 'string' &&
         // Classic account and trustline keys have no contract TTL.
-        (!('liveUntilLedgerSeq' in entry) || entry.liveUntilLedgerSeq === 0),
+        (!('liveUntilLedgerSeq' in entry) ||
+          (soroban
+            ? typeof entry.liveUntilLedgerSeq === 'number' &&
+              Number.isInteger(entry.liveUntilLedgerSeq) &&
+              entry.liveUntilLedgerSeq >= ledger &&
+              entry.liveUntilLedgerSeq <= 4294967295
+            : entry.liveUntilLedgerSeq === 0)),
     );
     check(requested.has(entry.key) && !decoded.has(entry.key));
     const modified = entry.lastModifiedLedgerSeq;
@@ -174,6 +186,10 @@ async function ledgerBatch(keys: string[], deadline?: AbortSignal) {
     decoded.set(entry.key, {
       data,
       modified,
+      liveUntilLedgerSeq:
+        typeof entry.liveUntilLedgerSeq === 'number'
+          ? entry.liveUntilLedgerSeq
+          : null,
       sponsorship: sponsorshipOf(entry),
     });
   }
@@ -313,7 +329,128 @@ async function readAccounts(
   }
   return results;
 }
+function validContract(address: string) {
+  return /^C[A-Z2-7]{55}$/.test(address) && StrKey.isValidContract(address);
+}
+
+// Enforce the shared inspection deadline even if a transport ignores abort.
+async function contractBatch(key: string, signal: AbortSignal) {
+  if (signal.aborted) throw new FailureError('rpc-timeout');
+  let abort: () => void;
+  const ended = new Promise<never>((_, reject) => {
+    abort = () => reject(new FailureError('rpc-timeout'));
+    signal.addEventListener('abort', abort, { once: true });
+  });
+  try {
+    return await Promise.race([ledgerBatch([key], signal, true), ended]);
+  } finally {
+    signal.removeEventListener('abort', abort!);
+  }
+}
+
+async function readContract(
+  network: string,
+  address: string,
+  signal: AbortSignal,
+) {
+  if (network !== 'testnet' || !validContract(address))
+    throw new Error('Expected a Testnet contract.');
+  let instance:
+    | {
+        ledger: number;
+        modified: number;
+        liveUntilLedgerSeq: number | null;
+        hash: string;
+      }
+    | undefined;
+  try {
+    const target = new xdr.LedgerKeyContractData({
+      contract: xdr.ScAddress.scAddressTypeContract(
+        new xdr.ContractId(StrKey.decodeContract(address)),
+      ),
+      key: xdr.ScVal.scvLedgerKeyContractInstance(),
+      durability: xdr.ContractDataDurability.persistent,
+    });
+    const key = xdr.LedgerKey.contractData(target).toXdr('base64');
+    const first = await contractBatch(key, signal);
+    const row = first.decoded.get(key);
+    if (!row)
+      return {
+        address,
+        kind: 'missing-instance',
+        ledger: first.ledger,
+      } as const;
+    check(row.data.type === 'contractData');
+    const value = row.data.value;
+    check(
+      value.contract.toXdr('base64') === target.contract.toXdr('base64') &&
+        value.key.type === 'scvLedgerKeyContractInstance' &&
+        value.durability === xdr.ContractDataDurability.persistent &&
+        value.val.type === 'scvContractInstance',
+    );
+    const observed = {
+      ledger: first.ledger,
+      modified: row.modified,
+      liveUntilLedgerSeq: row.liveUntilLedgerSeq,
+    };
+    const executable = value.val.instance.executable;
+    if (executable.type !== 'contractExecutableWasm')
+      return {
+        address,
+        kind: 'unsupported',
+        executable: executable.type,
+        instance: observed,
+      } as const;
+    const hash = Buffer.from(executable.wasmHash.toBytes()).toString('hex');
+    instance = { ...observed, hash };
+    const codeKey = xdr.LedgerKey.contractCode(
+      new xdr.LedgerKeyContractCode({ hash: executable.wasmHash }),
+    ).toXdr('base64');
+    const second = await contractBatch(codeKey, signal);
+    check(first.protocol === second.protocol);
+    const code = second.decoded.get(codeKey);
+    if (!code)
+      return {
+        address,
+        kind: 'missing-code',
+        instance,
+        codeLedger: second.ledger,
+      } as const;
+    check(code.data.type === 'contractCode');
+    const wasm = code.data.value;
+    check(
+      Buffer.from(wasm.hash.toBytes()).toString('hex') === hash &&
+        wasm.code.length > 0 &&
+        wasm.code.length <= 256 * 1024 &&
+        createHash('sha256').update(wasm.code).digest('hex') === hash &&
+        WebAssembly.validate(Uint8Array.from(wasm.code)),
+    );
+    return {
+      address,
+      kind: 'wasm',
+      instance,
+      code: {
+        ledger: second.ledger,
+        modified: code.modified,
+        liveUntilLedgerSeq: code.liveUntilLedgerSeq,
+        hash,
+      },
+    } as const;
+  } catch (error) {
+    const reason: Failure =
+      error instanceof FailureError ? error.reason : 'invalid-rpc-response';
+    return {
+      address,
+      kind: 'unknown',
+      reason,
+      ...(instance ? { instance } : {}),
+    } as const;
+  }
+}
+
 export const accountInspector = {
+  validContract,
+  contract: readContract,
   valid: validClassicAddress,
   trustlines: readLines,
   lookup(network: string, addresses: string[], deadline?: AbortSignal) {

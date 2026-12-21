@@ -6,7 +6,7 @@ A [classic credit asset](https://developers.stellar.org/docs/learn/fundamentals/
 
 The local asset name is a reference. Defining it or observing an issuer account proves nothing about issuance. Stellar has no generic create-asset operation. Identity resolution has no ledger entry of its own and remains `not-inspected` in the physical summary.
 
-This excerpt from the [payment example](../examples/payment-demo/revive.yaml) omits the deferred contract.
+This excerpt from the [payment example](../examples/payment-demo/revive.yaml) omits the separate payment contract.
 
 ```yaml
 version: 1
@@ -61,4 +61,4 @@ Each nonempty batch verifies Testnet with `getNetwork` before [getLedgerEntries]
 
 Sponsorship belongs to the enclosing `LedgerEntry.ext`. The SDK 17.5.0 raw result type omits it, but the [Stellar RPC implementation](https://github.com/stellar/stellar-rpc/blob/main/cmd/stellar-rpc/internal/methods/get_ledger_entries.go) can return a separate `extXdr`. The reader accepts only canonical extensions. It reports `sponsored` with a sponsor, `unsponsored` for an explicit empty extension or null sponsor, and `unavailable` for omission. Malformed extensions make the batch unknown. See the [ledger definitions](https://github.com/stellar/stellar-xdr/blob/master/Stellar-ledger-entries.x).
 
-[Exit codes](RESOURCE_INSPECTION.md#cli-contract) remain unchanged. Inspection never signs, simulates, submits, changes limits or authorization, or touches transaction reservations. Native asset lines, pool shares, Soroban tokens and contract inspection remain unsupported. [Guarded ChangeTrust](TRUSTLINE_CREATION.md) is a separate workflow for an absent line with an explicitly chosen positive limit. It repeats the reads and requires external signing and separate authorization.
+[Exit codes](RESOURCE_INSPECTION.md#cli-contract) remain unchanged. Inspection never signs, simulates, submits, changes limits or authorization, or touches transaction reservations. Native asset lines, pool shares and Soroban token logic remain unsupported. See [contract inspection](CONTRACT_INSPECTION.md) for WASM-backed resources. [Guarded ChangeTrust](TRUSTLINE_CREATION.md) is a separate workflow for an absent line with an explicitly chosen positive limit. It repeats the reads and requires external signing and separate authorization.

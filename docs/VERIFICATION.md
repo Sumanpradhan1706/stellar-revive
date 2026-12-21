@@ -1,3 +1,13 @@
+# SR-005
+
+Fast-forwarded main to PR #4 merge `77b89fbaa7c4f8585cbbf6bec2c27b623ffcd3ec`. The [SR-004C push](https://github.com/Sumanpradhan1706/stellar-revive/actions/runs/49631337526), [PR #4](https://github.com/Sumanpradhan1706/stellar-revive/actions/runs/49743426532) and [merged main](https://github.com/Sumanpradhan1706/stellar-revive/actions/runs/49743908916) each passed Ubuntu, macOS and Windows. These runs cover the baseline only.
+
+Run the root checks below and `node node_modules/pnpm/bin/pnpm.cjs exec vitest run packages/core/artifact.test.ts packages/stellar-adapter/contracts.test.ts`. The default suite uses generic WASM parser inputs and injected RPC responses. It never connects to a chain for contract inspection. The controlled Windows checks exposed protected ancestors above the blueprint directory. Canonical checks now start at that directory and race tests confirm mutation actually occurred. The deadline implementation uses the project's ES2023 target.
+
+Local agent verification on Windows passed ESLint, Prettier, strict TypeScript and all three workspace builds. Vitest passed 377 tests across 17 files, including the 352 baseline cases. The focused run passed 25 tests across two files. All ten command help checks, both offline examples and deterministic JSON comparisons passed. The missing release artifact produced the expected exit 1. This is controlled evidence only.
+
+No Rust or Stellar tools were available locally. The [locked contract workflow](../.github/workflows/contracts.yml) must run native tests, format, Clippy, the release build and the opt-in real-artifact test before SR-005 is fully verified. Follow the [build instructions](SOROBAN_CONTRACTS.md) on a permitted host. No live contract, restoration or deployment claim is made.
+
 # SR-004C consolidated verification
 
 ## Controlled results
@@ -23,7 +33,7 @@ The new tests use synthetic keys, SDK XDR, injected transports, temporary state 
 
 A separate agent reviewed source and followed up on corrections. Author review also checked the installed SDK and the [RPC wire format](https://github.com/stellar/go-stellar-sdk/blob/main/protocols/rpc/get_ledger_entries.go). Corrections cover unexpected entry fields, optional sponsorship XDR, issuer sequence consistency, stale logical IDs, freshness after journal scans and incompatible post-confirmation observations. This review carries no external audit certification.
 
-No live Stellar operation was performed for this milestone. Live trustline reads, external ChangeTrust signing, guarded live submission and hosted SR-004C checks remain unverified. PR #3 baseline results and the prior owner-observed block are separate evidence.
+No live Stellar operation was performed for this milestone. Live trustline reads, external ChangeTrust signing, guarded live submission remain unverified. Hosted SR-004C results are recorded above. PR #3 baseline results and the prior owner-observed block are separate evidence.
 
 # SR-004C-1
 

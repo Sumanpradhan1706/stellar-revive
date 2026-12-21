@@ -54,3 +54,7 @@ The v1 planner resolves one asset by exact code and classic issuer address. Addi
 Core validates a versioned intent, operation-specific evidence and the common fee, time and holder policy. The adapter encodes one SDK operation and round-trips the canonical envelope. The verifier rebuilds either supported artifact. The original SR-004A controlled lifecycle remains CreateAccount-only.
 
 For [ChangeTrust](TRUSTLINE_CREATION.md), the adapter reads holder, issuer and line together before checking the header. The issuer must exist and the line must be absent. Core uses the existing reservation, dispatch and reconciliation functions for either operation. The adapter checks the result union against the signed operation type. A separate observation reports subsequent line state without affecting confirmed history.
+
+## SR-005
+
+The isolated Cargo workspace owns the [payment contract](SOROBAN_CONTRACTS.md). Only a release WASM file crosses into the demo. CLI selects a declared resource. Core checks file identity and module structure, hashes bytes and reconciles contract evidence. The adapter alone interprets Stellar contract StrKeys and ledger XDR. It requests instance and code separately with a fresh identity check each time. Inspection can compare a local hash but never marks the application ready. [Bound contract reads](CONTRACT_INSPECTION.md) have no write transport or journal dependency.
