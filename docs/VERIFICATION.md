@@ -1,3 +1,19 @@
+# SR-006A/B
+
+Baseline `d920f6aa6415408bf71f953a315a08a546453e4f` includes `8a16f786f788bcd246786778e3bc1bad28c4c996`. PR #6 [TypeScript](https://github.com/Sumanpradhan1706/stellar-revive/actions/runs/50806467193) and [payment](https://github.com/Sumanpradhan1706/stellar-revive/actions/runs/50806467169) passed, as did merged main [TypeScript](https://github.com/Sumanpradhan1706/stellar-revive/actions/runs/50807105180) and [payment](https://github.com/Sumanpradhan1706/stellar-revive/actions/runs/50807105158). These eight jobs cover SR-005 only.
+
+Before R1 the local Windows suite passed 423 tests across 18 files including the 377 baseline cases. R1 retained those cases and added 35, passing 458 across 18 files. The focused default suite passed 81 tests. The classic transaction subset passed 129 tests. The [deployment](DEPLOYMENT_PREPARATION.md) tests use controlled fetch responses and fixture signatures. For the four additional CLI cases (upload and creation at simulated protocols 27 and 30), place the verified SR-005 release under `.tmp/SR-005-R1-8a16f78/extracted/payment.wasm`. The tests enforce its known SHA-256. Run after the workspace build in PowerShell.
+
+```powershell
+$env:SR_VERIFY_DEPLOYMENT = '1'
+node node_modules/pnpm/bin/pnpm.cjs exec vitest run packages/stellar-adapter/deployment.test.ts
+Remove-Item Env:SR_VERIFY_DEPLOYMENT
+```
+
+The R1 opt-in run passed 85 tests. Synthetic module tests substitute the fixture hash through a Vitest spy. The real-byte CLI cases and policy-rejection cases restore the production policy. All simulation responses are synthetic.
+
+On December 21, 2026, read-only Testnet getNetwork reported protocol 30. SDK 17.5.0 decoded the signed millisecond header for ledger 6367396. Its canonical XDR, hash, protocol and close time agreed with getLatestLedger. This checks the RPC representation, without proving consensus. No local host or authorized unreserved simulation source was available. No live simulation, submission, instance initialization, contract interaction or recovery was demonstrated.
+
 # SR-005
 
 Fast-forwarded main to PR #4 merge `77b89fbaa7c4f8585cbbf6bec2c27b623ffcd3ec`. The [SR-004C push](https://github.com/Sumanpradhan1706/stellar-revive/actions/runs/49631337526), [PR #4](https://github.com/Sumanpradhan1706/stellar-revive/actions/runs/49743426532) and [merged main](https://github.com/Sumanpradhan1706/stellar-revive/actions/runs/49743908916) each passed Ubuntu, macOS and Windows. These runs cover the baseline only.

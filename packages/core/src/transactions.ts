@@ -147,7 +147,7 @@ export function changeTrustIntent(
   );
 }
 
-const evidenceSchema = z.strictObject({
+export const evidenceSchema = z.strictObject({
   state: z.literal('present'),
   address,
   ledger: seconds,

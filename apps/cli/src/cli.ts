@@ -1,3 +1,4 @@
+import { deploymentCommands } from './deployment.js';
 import type { ProvisionOptions } from './provision.js';
 import type { ProvisionServices } from '@stellar-revive/core';
 import { readFileSync } from 'node:fs';
@@ -36,6 +37,10 @@ export async function runCli(
   program.exitOverride().configureOutput({
     writeOut: io.out,
     writeErr: [
+      'plan-deployment',
+      'inspect-deployment',
+      'prepare-deployment',
+      'verify-deployment',
       'prepare-transaction',
       'verify-transaction',
       'submit-transaction',
@@ -44,6 +49,7 @@ export async function runCli(
       ? () => io.err('Invalid transaction arguments. See command help.\n')
       : io.err,
   });
+  deploymentCommands(program, io, args);
   transactionCommands(program, io, transactionSource);
   creationCommands(
     program,

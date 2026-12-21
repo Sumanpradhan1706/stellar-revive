@@ -1,0 +1,173 @@
+import {
+  artifactDigest,
+  deploymentPlan,
+  deploymentSource,
+  loadPlan,
+  parseDeploymentRecord,
+  reviewedDeployment,
+} from '@stellar-revive/core';
+import type { Command } from 'commander';
+import type { CliIO } from './cli.js';
+import { readBindings } from './inspect.js';
+import {
+  checkDeploymentOutput,
+  publishDeployment,
+  readDeployment,
+} from './transactions.js';
+
+interface Options {
+  bindings: string;
+  intent: string;
+  operation?: string;
+  out?: string;
+  prepared?: string;
+  digest?: string;
+  signed?: string;
+  hash?: string;
+  json?: boolean;
+}
+const now = () => Math.floor(Date.now() / 1000);
+function requireValue(value: unknown): asserts value {
+  if (!value) throw new Error('Deployment check failed.');
+}
+const commands = {
+  'plan-deployment': 'Resolve payment intent and Testnet address offline.',
+  'inspect-deployment': 'Read Testnet source, code and instance availability.',
+  'prepare-deployment':
+    'Simulate one Testnet upload or creation and save unsigned XDR.',
+  'verify-deployment': 'Verify external deployment signature offline.',
+};
+type Mode = keyof typeof commands;
+
+async function execute(mode: Mode, file: string, o: Options) {
+  const adapter = await import('@stellar-revive/stellar-adapter');
+  const { intent, bytes, pinned } = await deploymentPlan(
+    file,
+    await loadPlan(file),
+    await readBindings(o.bindings),
+    await readBindings(o.intent),
+    adapter.validClassicAddress,
+    adapter.deploymentAddress,
+  );
+  if (mode === 'plan-deployment')
+    return {
+      intent,
+      pinned,
+      steps: [
+        'observe',
+        'upload-if-missing',
+        'confirm-code',
+        'create-if-vacant',
+      ],
+      execution: false,
+    };
+  requireValue(pinned);
+  if (mode === 'verify-deployment') {
+    requireValue(o.prepared && o.signed && o.digest && o.hash);
+    const text = await readDeployment(o.prepared, false);
+    const record = reviewedDeployment(text, o.digest, o.hash, intent);
+    const signed = (await readDeployment(o.signed, true)).replace(/\r?\n$/, '');
+    adapter.verifyDeployment(record, bytes, signed);
+    requireValue(now() >= record.minTime && now() < record.maxTime);
+    return {
+      operation: record.operation,
+      verified: true,
+      hash: record.hash,
+      execution: false,
+    };
+  }
+  const operation = o.operation;
+  if (mode === 'prepare-deployment') {
+    requireValue((operation === 'upload' || operation === 'create') && o.out);
+    await checkDeploymentOutput(o.out);
+  }
+  const signal = AbortSignal.timeout(32000);
+  const { source: raw, observation } = await adapter.observeDeployment(
+    intent,
+    signal,
+  );
+  const minTime = now();
+  const source = deploymentSource(intent, raw, minTime);
+  const candidate =
+    observation.instance === 'occupied'
+      ? 'blocked'
+      : observation.code === 'active'
+        ? 'create'
+        : 'upload';
+  if (mode === 'inspect-deployment')
+    return {
+      observation,
+      candidate,
+      initialization: 'unverified',
+      execution: false,
+    };
+  requireValue(
+    o.out &&
+      operation === candidate &&
+      (operation === 'upload' || operation === 'create') &&
+      observation.instance === 'missing',
+  );
+  const input = {
+    version: 'sr006-prepared-2',
+    operation,
+    intent,
+    source,
+    observation: { ...observation, instance: 'missing' },
+    minTime,
+    maxTime: minTime + Number(intent.validitySeconds),
+  } as const;
+  const assembled = await adapter.simulateDeployment(input, bytes, signal);
+  const text = JSON.stringify({ ...input, ...assembled }) + '\n';
+  const artifact = parseDeploymentRecord(text);
+  signal.throwIfAborted();
+  deploymentSource(intent, source, now());
+  requireValue(now() >= minTime && now() < artifact.maxTime);
+  await publishDeployment(o.out, text);
+  return {
+    operation,
+    hash: artifact.hash,
+    digest: artifactDigest(text),
+    maxTime: artifact.maxTime,
+    ledger: source.ledger,
+    execution: false,
+  };
+}
+export function deploymentCommands(
+  program: Command,
+  io: CliIO,
+  args: string[],
+) {
+  for (const [name, description] of Object.entries(commands)) {
+    const command = program
+      .command(name)
+      .description(description)
+      .argument('<blueprint>')
+      .requiredOption('--bindings <file>', 'Account-only public bindings')
+      .requiredOption('--intent <file>', 'Reviewed payment deployment JSON')
+      .option('--json', 'Compact JSON');
+    if (name === 'prepare-deployment')
+      command
+        .requiredOption('--operation <kind>', 'upload or create')
+        .requiredOption('--out <file>', 'New private .prepared.json');
+    if (name === 'verify-deployment')
+      command
+        .requiredOption('--prepared <file>', 'Original preparation')
+        .requiredOption('--digest <hex>', 'Original preparation SHA-256')
+        .requiredOption('--hash <hex>', 'Reviewed Testnet transaction hash')
+        .requiredOption('--signed <file>', 'External .signed.xdr');
+    command.action(async (file: string, o: Options) => {
+      try {
+        const flags = args
+          .filter((x) => x.startsWith('--'))
+          .map((x) => x.split('=')[0]);
+        requireValue(new Set(flags).size === flags.length);
+        const report = await execute(name as Mode, file, o);
+        io.out(JSON.stringify(report, null, o.json ? undefined : 2) + '\n');
+      } catch {
+        throw new Error(
+          'Deployment rejected. Check intent, artifact, Testnet evidence, authorization and private file paths.',
+        );
+      }
+    });
+  }
+}
