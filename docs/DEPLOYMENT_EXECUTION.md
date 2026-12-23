@@ -70,3 +70,7 @@ Synthetic fixtures exercise wire encodings and transaction decisions. Additional
 ## SR-006D
 
 The [isolated host probes](SOROBAN_HOST_INTEROPERABILITY.md) check preview against the enforcing estimate. A different resource encoding must stop preview. These probes cannot establish inclusion, fee refunds or terminal journal eligibility. Both production dispatch restrictions remain in place.
+
+## SR-006D-R3
+
+The [controlled replay](SOROBAN_HOST_INTEROPERABILITY.md#sr-006d-r3) signs only the stable disposable candidate with a synthetic fixture and passes the retained file digest and transaction hash to the existing verification and guarded preview commands. A separate enforcement observation must still match exactly. Repricing rejects the unchanged signed body. Any future change requires fresh preparation and separate approval and signature. Neither production dispatch restriction changes. No retry, closure or journal migration is authorized.

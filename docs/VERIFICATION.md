@@ -450,3 +450,7 @@ Health: {"status":"healthy","latestLedger":6199128,"latestLedgerCloseTime":"1797
 ```
 
 Source and SDK inspection used Get-Content, Get-ChildItem and rg. Installed SDK declarations confirmed millisecond timeouts and read methods. A final pattern scan found no Stellar private keys, PEM private keys, GitHub token patterns, signing calls or transaction-submission calls in project sources. Ignore rules were reviewed for secrets, dependencies, generated files and local state. These checks are limited and do not constitute a comprehensive security audit.
+
+## SR-006D-R3
+
+Use the [R2 replay instructions](SOROBAN_HOST_INTEROPERABILITY.md#sr-006d-r3) for eight opt-in tests. The default suite uses synthetic data and needs no downloaded host reports. Keep CLI rejection, experimental preview and Linux probe results separate. Run the independent runner tests with `node --test tools/soroban-interop/results.test.mjs`. Both workspaces must pass frozen metadata and rustfmt. Native R3 checks and genuine new probe results require a permitted build environment.

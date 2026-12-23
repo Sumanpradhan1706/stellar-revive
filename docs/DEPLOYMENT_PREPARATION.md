@@ -90,3 +90,7 @@ The RPC is a trusted observer. Cross-request evidence is not atomic. Simulation,
 ## SR-006D
 
 The [isolated host probes](SOROBAN_HOST_INTEROPERABILITY.md) supply unmodified authorization and resource XDR through test-only fixtures. Their synthetic ledger and price schedule must never be used as a public fee quote. Keep the original approved binary and protocol checks.
+
+## SR-006D-R3
+
+The released command still prepares from recording. The [test prototype](../packages/stellar-adapter/option-b.ts) holds recording in memory, validates its operation and authorization, then explicitly enforces twice. The first enforcement sets candidate resources. The second must reproduce the complete unsigned body and effects. Both assemblies use the original base inclusion fee plus the resource fee once. All estimates must fit the original limits. Drift, expiry, unsupported extensions, restoration or changed observations end the experiment without publishing a signable file. Only disposable tests write stable candidates.

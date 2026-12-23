@@ -66,3 +66,24 @@ test('stale R1, wrong protocol and wrong payment evidence cannot enter compariso
     bind(JSON.stringify({ ...sample, oneUnitControl: undefined }), 27, 'hash'),
   );
 });
+
+test('experimental acceptance requires four own results and cannot satisfy production', () => {
+  const protocols = {};
+  for (const p of [27, 30]) {
+    const items = rows(p).map((r) => ({
+      ...r,
+      title: r.title.replace('host evidence', 'option B'),
+    }));
+    const report = { testResults: [{ assertionResults: items }] };
+    protocols[p] = {
+      probe: 'completed',
+      exit: 0,
+      optionB: { exit: 0, ...compare(p, report, true) },
+      comparisons: { exit: 0, ...compare(p, report) },
+    };
+  }
+  assert.equal(accepted({ protocols }, 'optionB'), true);
+  assert.equal(accepted({ protocols }), false);
+  protocols[30].optionB.results.upload = 'missing';
+  assert.equal(accepted({ protocols }, 'optionB'), false);
+});

@@ -29,7 +29,15 @@ const run = basename(out);
 process.stdout.write(`Host evidence directory ${out}\n`);
 if (process.env.GITHUB_OUTPUT)
   appendFileSync(process.env.GITHUB_OUTPUT, `run=${run}\n`);
-const status = { run, digest, protocols: {}, comparisons: 'pending' };
+const status = {
+  run,
+  digest,
+  protocols: {},
+  comparisons: 'pending',
+  optionB: 'pending',
+  rpc: 'unverified',
+  core: 'unverified',
+};
 const save = () =>
   writeFileSync(
     join(out, 'status.json'),
@@ -58,6 +66,7 @@ for (const protocol of protocols) {
     exit: child.status,
     signal: child.signal,
     comparisons: { results: { upload: 'missing', create: 'missing' } },
+    optionB: { results: { upload: 'missing', create: 'missing' } },
     budget: (child.stderr ?? '')
       .split(/\r?\n/)
       .filter((line) => line.startsWith('protocol='))
@@ -97,54 +106,66 @@ for (const protocol of protocols) {
 for (const protocol of protocols) {
   const result = status.protocols[protocol];
   if (result.probe !== 'completed') continue;
-  try {
-    const file = join(out, 'checks-' + protocol + '.json');
-    assert.equal(
-      hash(readFileSync(join(out, 'p' + protocol + '.json'))),
-      result.sha256,
-    );
-    const tests = spawnSync(
-      process.execPath,
-      [
-        'node_modules/pnpm/bin/pnpm.cjs',
-        'exec',
-        'vitest',
-        'run',
-        'packages/stellar-adapter/deployment.test.ts',
-        '-t',
-        'host evidence (upload|create) CLI protocol ' + protocol + '$',
-        '--reporter=default',
-        '--reporter=json',
-        '--outputFile.json=' + file,
-      ],
-      {
-        env: {
-          ...process.env,
-          SR_R1_REPLAY: '0',
-          SR_HOST_EVIDENCE: '1',
-          SR_HOST_RUN: run,
-          SR_HOST_SHA256: result.sha256,
+  for (const group of ['comparisons', 'optionB']) {
+    const experimental = group === 'optionB';
+    const outcome = result[group];
+    try {
+      const file = join(out, group + '-' + protocol + '.json');
+      assert.equal(
+        hash(readFileSync(join(out, 'p' + protocol + '.json'))),
+        result.sha256,
+      );
+      const tests = spawnSync(
+        process.execPath,
+        [
+          'node_modules/pnpm/bin/pnpm.cjs',
+          'exec',
+          'vitest',
+          'run',
+          'packages/stellar-adapter/deployment.test.ts',
+          '-t',
+          (experimental ? 'option B' : 'host evidence') +
+            ' (upload|create) CLI protocol ' +
+            protocol +
+            '$',
+          '--reporter=default',
+          '--reporter=json',
+          '--outputFile.json=' + file,
+        ],
+        {
+          env: {
+            ...process.env,
+            SR_R1_REPLAY: '0',
+            SR_R2_REPLAY: '0',
+            SR_OPTION_B: experimental ? '1' : '0',
+            SR_HOST_EVIDENCE: '1',
+            SR_HOST_RUN: run,
+            SR_HOST_SHA256: result.sha256,
+          },
+          timeout: 120000,
+          stdio: 'inherit',
         },
-        timeout: 120000,
-        stdio: 'inherit',
-      },
-    );
-    result.comparisons.exit = tests.status;
-    result.comparisons.signal = tests.signal;
-    if (tests.error) throw tests.error;
-    const report = JSON.parse(readFileSync(file, 'utf8'));
-    Object.assign(result.comparisons, compare(protocol, report));
-  } catch (error) {
-    result.comparisons.reason = String(error.message).slice(0, 512);
+      );
+      outcome.exit = tests.status;
+      outcome.signal = tests.signal;
+      if (tests.error) throw tests.error;
+      const report = JSON.parse(readFileSync(file, 'utf8'));
+      Object.assign(outcome, compare(protocol, report, experimental));
+    } catch (error) {
+      outcome.reason = String(error.message).slice(0, 512);
+    }
+    process.stdout.write(JSON.stringify({ protocol, [group]: outcome }) + '\n');
+    save();
   }
-  process.stdout.write(
-    JSON.stringify({ protocol, comparisons: result.comparisons }) + '\n',
-  );
-  save();
 }
+status.optionB = { verified: accepted(status, 'optionB') };
 status.comparisons = { verified: accepted(status) };
 save();
 assert(
   status.comparisons.verified,
   'Both protocols and all four exact CLI comparisons must pass',
+);
+assert(
+  status.optionB.verified,
+  'All four experimental Option B comparisons must pass',
 );

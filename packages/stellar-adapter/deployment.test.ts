@@ -1,3 +1,4 @@
+import { freezeOptionB } from './option-b.js';
 import { bridge, readHost, type Sample } from './host-evidence.js';
 import * as policy from '../deployment-policy.mjs';
 import { request } from './src/accounts.js';
@@ -728,10 +729,16 @@ it.each(['upload', 'create'] as const)(
     }
   },
 );
-for (const hostMode of [false, true]) {
+for (const mode of ['wasm', 'production', 'experimental']) {
+  const hostMode = mode !== 'wasm';
+  const experimental = mode === 'experimental';
+  const replay = hostMode && process.env.SR_R2_REPLAY === '1';
+  if (experimental && !replay && process.env.SR_OPTION_B !== '1') continue;
   if (
     (hostMode
-      ? process.env.SR_HOST_EVIDENCE
+      ? replay
+        ? '1'
+        : process.env.SR_HOST_EVIDENCE
       : process.env.SR_VERIFY_DEPLOYMENT) !== '1'
   )
     continue;
@@ -742,17 +749,22 @@ for (const hostMode of [false, true]) {
     ['upload', 30],
     ['create', 30],
   ] as const)(
-    hostMode
-      ? historical
-        ? 'R1 rejection %s CLI protocol %i'
-        : 'host evidence %s CLI protocol %i'
-      : 'verified SR-005 payment WASM through the controlled %s CLI protocol %i',
+    experimental
+      ? 'option B %s CLI protocol %i'
+      : replay
+        ? 'R2 rejection %s CLI protocol %i'
+        : hostMode
+          ? historical
+            ? 'R1 rejection %s CLI protocol %i'
+            : 'host evidence %s CLI protocol %i'
+          : 'verified SR-005 payment WASM through the controlled %s CLI protocol %i',
     async (operation, protocol) => {
       vi.restoreAllMocks();
       const host = hostMode ? await readHost(protocol, operation) : undefined;
       const bytes = await readFile(
         '.tmp/SR-005-R1-8a16f78/extracted/payment.wasm',
       );
+      expect(bytes).toHaveLength(4336);
       const wasmHash = sha(bytes).toString('hex');
       expect(wasmHash).toBe(
         'a36e8f4899c1259cf994e77bc9cd814db2a6718b487b195f8f477f39a78a625b',
@@ -800,10 +812,91 @@ for (const hostMode of [false, true]) {
         expect((await cli('inspect')).status).toBe(0);
         const prepare = () =>
           cli('prepare', '--operation', operation, '--out', prepared);
-        const result = await prepare();
-        expect(result.status).toBe(0);
-        expect(result.out).not.toContain('unsignedXdr');
-        const { digest, hash } = JSON.parse(result.out);
+        const prototype = async () => {
+          if (!host) throw Error('Missing evidence');
+          const verified = await deploymentPlan(
+            blueprint,
+            await loadPlan(blueprint),
+            bindings,
+            await readFile('intent.json', 'utf8'),
+            validClassicAddress,
+            deploymentAddress,
+          );
+          expect(verified.pinned).toBe(true);
+          expect(verified.bytes).toEqual(bytes);
+          const signal = new AbortController().signal;
+          const snapshot = await observeDeployment(verified.intent, signal);
+          expect(snapshot.observation).toMatchObject({
+            instance: 'missing',
+            code: operation === 'upload' ? 'missing' : 'active',
+            protocol,
+          });
+          const minTime = Math.floor(Date.now() / 1000);
+          const draft = {
+            version: 'sr006-prepared-2',
+            operation,
+            intent: verified.intent,
+            source: deploymentSource(verified.intent, snapshot.source, minTime),
+            observation: {
+              ...snapshot.observation,
+              instance: 'missing',
+              anchor: snapshot.anchor,
+            },
+            minTime,
+            maxTime: minTime + Number(verified.intent.validitySeconds),
+          } as const;
+          const first = await simulateDeployment(draft, bytes, signal);
+          expect(first).toEqual(
+            assembleDeployment(draft, bytes, host.record.reply),
+          );
+          const phases: string[] = [];
+          const final = await freezeOptionB(
+            draft,
+            bytes,
+            host.record.reply,
+            async (phase, tx, authMode) => {
+              phases.push(phase);
+              if (phase === 'candidate') expect(tx).toEqual(first);
+              const sample =
+                phase === 'candidate'
+                  ? host.enforce
+                  : host.observation('repeatEnforce');
+              mockRpc(
+                bytes,
+                operation === 'create' ? 'active' : '',
+                1000,
+                protocol,
+                true,
+                { ...sample, prepared: tx.unsignedXdr },
+              );
+              expect(await observeDeployment(verified.intent, signal)).toEqual(
+                snapshot,
+              );
+              return request(
+                'simulateTransaction',
+                tx.unsignedXdr,
+                signal,
+                authMode,
+              );
+            },
+          );
+          expect(phases).toEqual(['candidate', 'stability']);
+          expect(final.estimate.transactionData).toBe(
+            host.enforce.reply.transactionData,
+          );
+          await mkdir('.stellar-transactions', { recursive: true });
+          await writeFile(prepared, final.text, { flag: 'wx', mode: 0o600 });
+          return { digest: final.digest, hash: final.estimate.hash };
+        };
+        const released = async () => {
+          const result = await prepare();
+          expect(result.status).toBe(0);
+          expect(result.out).not.toContain('unsignedXdr');
+          return JSON.parse(result.out);
+        };
+        const { digest, hash } = experimental
+          ? await prototype()
+          : await released();
         const original = await readFile(prepared, 'utf8');
         expect(JSON.parse(original)).toMatchObject({
           version: 'sr006-prepared-2',
@@ -816,7 +909,7 @@ for (const hostMode of [false, true]) {
             },
           },
         });
-        expect((await prepare()).status).toBe(1);
+        if (!experimental) expect((await prepare()).status).toBe(1);
         expect(await readFile(prepared, 'utf8')).toBe(original);
         const tx = TransactionBuilder.fromXDR(
           JSON.parse(original).unsignedXdr,
@@ -854,7 +947,9 @@ for (const hostMode of [false, true]) {
           true,
           host
             ? {
-                ...host.enforce,
+                ...(experimental
+                  ? host.observation('independentEnforce')
+                  : host.enforce),
                 onValidated,
                 prepared: JSON.parse(original).unsignedXdr,
               }
@@ -880,11 +975,11 @@ for (const hostMode of [false, true]) {
         const previewed = await preview();
         if (host) expect(onValidated).toHaveBeenCalledTimes(1);
         expect(await readFile(signed, 'utf8')).toBe(signedBytes);
-        if (historical) expect(host?.stable).toBe(false);
-        if (host && !host.stable) {
+        if (historical || replay) expect(host?.stable).toBe(false);
+        if (!experimental && host && !host.stable) {
           expect(previewed.status).toBe(1);
           expect(await readFile(prepared, 'utf8')).toBe(original);
-          if (historical) return;
+          if (historical || replay) return;
           throw Error(
             'Host resource XDR changed between modes. Preview rejected. Independent review required.',
           );
@@ -902,9 +997,223 @@ for (const hostMode of [false, true]) {
           (await preview('--confirm-testnet-deployment', salt)).status,
         ).toBe(1);
         expect((await preview('--hash', hash)).status).toBe(1);
+        if (experimental && host) {
+          const checked = vi.fn();
+          mockRpc(
+            bytes,
+            operation === 'create' ? 'active' : '',
+            1000,
+            protocol,
+            true,
+            {
+              ...host.observation('doubleEnforce'),
+              prepared: JSON.parse(original).unsignedXdr,
+              onValidated: checked,
+            },
+          );
+          expect((await preview()).status).toBe(1);
+          expect(checked).toHaveBeenCalledTimes(1);
+          expect(await readFile(prepared, 'utf8')).toBe(original);
+          expect(await readFile(signed, 'utf8')).toBe(signedBytes);
+          const bad = prepared.replace('test.', 'altered.');
+          await writeFile(bad, original + ' ');
+          const badSig = signed.replace('test.', 'altered.');
+          await writeFile(badSig, JSON.parse(original).unsignedXdr);
+          for (const [p, s] of [
+            [bad, signed],
+            [prepared, badSig],
+          ] as const) {
+            expect(
+              (
+                await cli(
+                  'verify',
+                  '--prepared',
+                  p,
+                  '--signed',
+                  s,
+                  '--digest',
+                  digest,
+                  '--hash',
+                  hash,
+                )
+              ).status,
+            ).toBe(1);
+          }
+        }
       } finally {
         process.chdir(cwd);
       }
     },
   );
 }
+
+async function controlledDraft(operation: 'upload' | 'create' = 'create') {
+  const sample = scenario(operation);
+  const verified = await resolve();
+  const draft = {
+    version: 'sr006-prepared-2' as const,
+    ...sample.input,
+    intent: verified.intent,
+    observation: { ...sample.input.observation, protocol: 27 as 27 | 30 },
+    source: deploymentSource(intent, evidence, 1000),
+  };
+  return { ...sample, draft };
+}
+it.each(['upload', 'create'] as const)(
+  'freezes only stable enforced %s resources with one inclusion fee',
+  async (operation) => {
+    const { draft, response, data } = await controlledDraft(operation);
+    const enforced = data({ instructions: 101 }, 499n);
+    const calls: string[] = [];
+    const result = await freezeOptionB(
+      draft,
+      moduleBytes,
+      response,
+      async (phase, tx, mode) => {
+        calls.push(mode + '-' + phase);
+        expect(tx.transactionData).toBe(
+          phase === 'candidate' ? response.transactionData : enforced,
+        );
+        return {
+          ...response,
+          transactionData: enforced,
+          minResourceFee: '499',
+        };
+      },
+      () => 1000,
+    );
+    expect(calls).toEqual(['enforce-candidate', 'enforce-stability']);
+    expect(
+      TransactionBuilder.fromXDR(result.estimate.unsignedXdr, Networks.TESTNET)
+        .fee,
+    ).toBe('599');
+    expect(sha(Buffer.from(result.text)).toString('hex')).toBe(result.digest);
+  },
+);
+const variants = () => {
+  const { data, auth, child, code, instance, result } = scenario('create');
+  const entries = (...values: string[]) => ({
+    results: [{ ...result, auth: values }],
+  });
+  const footprint = (readOnly: x.LedgerKey[], readWrite: x.LedgerKey[]) => ({
+    transactionData: data({
+      footprint: new x.LedgerFootprint({ readOnly, readWrite }),
+    }),
+  });
+  return {
+    'instructions only': { transactionData: data({ instructions: 101 }) },
+    'fee only': { transactionData: data({}, 499n), minResourceFee: '499' },
+    'read bytes': { transactionData: data({ diskReadBytes: 11 }) },
+    'write bytes': { transactionData: data({ writeBytes: 5001 }) },
+    'extra key': footprint([code, instance], [instance]),
+    'reordered keys': footprint([instance], [code]),
+    'archived extension': {
+      transactionData: Buffer.concat([
+        Buffer.from('000000010000000100000000', 'hex'),
+        Buffer.from(data(), 'base64').subarray(4),
+      ]).toString('base64'),
+    },
+    restore: { restorePreamble: {} },
+    'regressed ledger': { latestLedger: 99 },
+    'missing auth': entries(),
+    'duplicate auth': entries(auth(), auth()),
+    'extra descendant': entries(auth([child, child])),
+    'wrong constructor': entries(auth([])),
+    'fee ceiling': { transactionData: data({}, 501n), minResourceFee: '501' },
+    'CPU ceiling': { transactionData: data({ instructions: 10000001 }) },
+    'double counted inclusion fee': { minResourceFee: '600' },
+    'unexpected writes': { stateChanges: [{}] },
+    'changed result': {
+      results: [{ ...result, xdr: encode(x.ScVal.scvVoid()) }],
+    },
+  };
+};
+it.each(Object.entries(variants()))(
+  'refuses final drift without retry or output twice: %s',
+  async (_, patch) => {
+    const { draft, response } = await controlledDraft();
+    const publish = vi.fn();
+    for (let i = 0; i < 2; i++) {
+      const enforce = vi.fn(async (phase: string) =>
+        phase === 'candidate' ? response : { ...response, ...patch },
+      );
+      await expect(
+        freezeOptionB(draft, moduleBytes, response, enforce, () => 1000).then(
+          publish,
+        ),
+      ).rejects.toThrow();
+      expect(enforce).toHaveBeenCalledTimes(2);
+    }
+    expect(publish).not.toHaveBeenCalled();
+  },
+);
+it.each([
+  'sequence',
+  'source',
+  'admin',
+  'amount',
+  'digest',
+  'operation',
+  'protocol',
+  'expiry',
+  'reserve',
+  'fee cap',
+])('stops before a second enforcement on %s drift', async (field) => {
+  const { draft, response } = await controlledDraft();
+  let time = 1000;
+  const enforce = vi.fn(async () => {
+    switch (field) {
+      case 'sequence':
+        draft.source.sequence = '2';
+        break;
+      case 'source':
+        draft.source.address = address;
+        break;
+      case 'admin':
+        draft.intent.admin = address;
+        break;
+      case 'amount':
+        draft.intent.amount = '3';
+        break;
+      case 'digest':
+        draft.intent.wasmHash = salt;
+        break;
+      case 'operation':
+        draft.operation = 'upload';
+        break;
+      case 'protocol':
+        draft.observation.protocol = 30;
+        break;
+      case 'expiry':
+        time = 1060;
+        break;
+      case 'reserve':
+        draft.source.balanceStroops = '1';
+        break;
+      case 'fee cap':
+        draft.intent.maxFeeStroops = '599';
+        break;
+    }
+    return response;
+  });
+  await expect(
+    freezeOptionB(draft, moduleBytes, response, enforce, () => time),
+  ).rejects.toThrow();
+  expect(enforce).toHaveBeenCalledTimes(1);
+});
+
+it.each(['reserve', 'resource cap', 'operation', 'authorization'])(
+  'rejects invalid %s before enforcing a preliminary estimate',
+  async (kind) => {
+    const { draft, response } = await controlledDraft();
+    if (kind === 'reserve') draft.source.balanceStroops = '10000599';
+    if (kind === 'resource cap') draft.intent.maxResourceFee = '499';
+    if (kind === 'operation') draft.operation = 'upload';
+    if (kind === 'authorization') response.results[0]!.auth = [];
+    const enforce = vi.fn(async () => response);
+    await expect(
+      freezeOptionB(draft, moduleBytes, response, enforce, () => 1000),
+    ).rejects.toThrow();
+    expect(enforce).not.toHaveBeenCalled();
+  },
+);

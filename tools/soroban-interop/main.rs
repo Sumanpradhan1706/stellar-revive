@@ -366,12 +366,39 @@ impl Probe {
         })
     }
 
+    // Diagnostic only. Do not assume a host rejects unused authorization or
+    // rejects code that is still live in the current ledger.
+    fn variation(&self, f: &HostFunction, auth: Vec<SorobanAuthorizationEntry>) -> Result<Value> {
+        let input = auth.iter().map(encode).collect::<Vec<_>>();
+        let s = self.simulate(f, Auth::Enforcing(auth))?;
+        let (result, error) = match s.invoke_result {
+            Ok(v) => (Some(encode(&v)), None),
+            Err(e) => (None, Some(encode(&ScError::try_from(&e)?))),
+        };
+        Ok(json!({
+            "function":encode(f),"inputAuth":input,"mode":"enforce",
+            "ledger":self.ledger.sequence_number,"timestamp":self.ledger.timestamp,
+            "liveUntil":self.snapshot.0.values().filter_map(|(_,ttl)|*ttl).collect::<Vec<_>>(),
+            "measuredInstructions":s.simulated_instructions,"measuredMemory":s.simulated_memory,
+            "transactionData":s.transaction_data.as_ref().map(encode),
+            "estimatedInstructions":s.transaction_data.as_ref().map(|d|d.resources.instructions),
+            "estimatedFee":s.transaction_data.as_ref().map(|d|d.resource_fee.to_string()),
+            "result":result,"error":error,
+            "auth":s.auth.iter().map(encode).collect::<Vec<_>>(),
+            "diagnostics":s.diagnostic_events.iter().map(encode).collect::<Vec<_>>(),
+            "events":s.contract_events.iter().map(encode).collect::<Vec<_>>(),
+            "writes":s.modified_entries.iter().map(|d|json!({
+                "before":d.state_before.as_ref().map(encode),"after":d.state_after.as_ref().map(encode)
+            })).collect::<Vec<_>>()
+        }))
+    }
+
     fn matrix(
         &self,
         op: &InvokeHostFunctionOp,
         first: &Simulation,
         second: &Simulation,
-    ) -> Result<Value> {
+    ) -> Result<(Value, Value)> {
         let independent =
             InvokeHostFunctionOp::from_xdr(op.to_xdr(Limits::none())?, Limits::none())?;
         ensure!(independent.auth.as_slice() == first.auth.as_slice());
@@ -460,16 +487,25 @@ impl Probe {
                             .context("missing enforcement data")?
                     )
         );
-        Ok(json!({
-            "operation":encode(&independent),
-            "defaultAdjustment":replay(ledger,base,default(),record(),op)?,
-            "defaultEnforce":replay(ledger,base,default(),enforce(),op)?,
-            "repeatEnforce":repeated,"independentEnforce":rebuilt,
-            "nextLedger":replay(&later,base,none(),record(),op)?,
-            "nextEnforce":replay(&later,base,none(),enforce(),op)?,
-            "doubleInstructionPrice":replay(ledger,&prices,none(),record(),op)?,
-            "doubleEnforce":replay(ledger,&prices,none(),enforce(),op)?
-        }))
+        let adjusted = json!({
+            "repeat":replay(ledger,base,default(),enforce(),op)?,
+            "independent":replay(ledger,base,default(),Auth::Enforcing(independent.auth.to_vec()),&independent)?,
+            "next":replay(&later,base,default(),enforce(),op)?,
+            "repriced":replay(ledger,&prices,default(),enforce(),op)?
+        });
+        Ok((
+            json!({
+                "operation":encode(&independent),
+                "defaultAdjustment":replay(ledger,base,default(),record(),op)?,
+                "defaultEnforce":replay(ledger,base,default(),enforce(),op)?,
+                "repeatEnforce":repeated,"independentEnforce":rebuilt,
+                "nextLedger":replay(&later,base,none(),record(),op)?,
+                "nextEnforce":replay(&later,base,none(),enforce(),op)?,
+                "doubleInstructionPrice":replay(ledger,&prices,none(),record(),op)?,
+                "doubleEnforce":replay(ledger,&prices,none(),enforce(),op)?
+            }),
+            adjusted,
+        ))
     }
 
     fn pair(
@@ -481,14 +517,15 @@ impl Probe {
         let first = self.simulate(f, record())?;
         let auth = first.auth.clone();
         let enforce = || Auth::Enforcing(auth.clone());
+        let op = Self::operation(f, &expected)?;
+        ensure!(op.auth.as_slice() == auth.as_slice());
         let second = self.simulate(f, enforce())?;
         let a = self.capture(f, &first, record())?;
         let b = self.capture(f, &second, enforce())?;
         for field in ["result", "auth", "events", "changes", "restored"] {
             ensure!(a[field] == b[field], "mode divergence in {field}");
         }
-        let op = Self::operation(f, &expected)?;
-        let sensitivity = self.matrix(&op, &first, &second)?;
+        let (sensitivity, adjusted) = self.matrix(&op, &first, &second)?;
         ensure!(second.invoke_result? == expected);
         ensure!(sensitivity["doubleInstructionPrice"]["transactionData"] != a["transactionData"]);
         ensure!(sensitivity["defaultAdjustment"]["transactionData"] != a["transactionData"]);
@@ -506,7 +543,7 @@ impl Probe {
             .insert(key, (Rc::new(entry), Some(100_099)))
             .is_none());
         Ok((
-            json!({"record":a,"enforce":b,"sensitivity":sensitivity}),
+            json!({"record":a,"enforce":b,"sensitivity":sensitivity,"adjusted":adjusted}),
             auth,
         ))
     }
@@ -559,6 +596,16 @@ fn experiment(bytes: &[u8], protocol: u32) -> Result<Value> {
         recorded.auth.len() == 1
             && recorded.auth[0].credentials == SorobanCredentials::SourceAccount
     );
+    let existing = p.variation(&upload, vec![])?;
+    let surplus = Probe::new(protocol).variation(&upload, recorded.auth.clone())?;
+    let mut short = Probe::new(protocol);
+    short.snapshot = p.snapshot.clone();
+    for (_, ttl) in short.snapshot.0.values_mut() {
+        if ttl.is_some() {
+            *ttl = Some(short.ledger.sequence_number);
+        }
+    }
+    let last_live = short.variation(&f, recorded.auth.clone())?;
     let mut wrong = recorded.auth;
     let changed_arguments = p.reject(
         "changedArguments",
@@ -580,6 +627,7 @@ fn experiment(bytes: &[u8], protocol: u32) -> Result<Value> {
         Auth::Enforcing(vec![wrong[0].clone(), wrong[0].clone()]),
     )?;
     let duplicate_auth_accepted = extra.invoke_result.is_ok();
+    let duplicate_input = p.variation(&f, vec![wrong[0].clone(), wrong[0].clone()])?;
     ensure!(wrong[0].root_invocation.sub_invocations.len() == 1);
     wrong[0].root_invocation.sub_invocations = Default::default();
     let truncated = p.reject("truncated", &f, Auth::Enforcing(wrong))?;
@@ -603,6 +651,7 @@ fn experiment(bytes: &[u8], protocol: u32) -> Result<Value> {
     }
     Ok(
         json!({"protocol":protocol,"digest":DIGEST,"upload":uploaded,"create":created,"getters":getters,
+        "variations":{"existingCode":existing,"surplusUpload":surplus,"lastLive":last_live,"duplicateCreate":duplicate_input},
         "duplicateAuthAccepted":duplicate_auth_accepted,"oneUnitControl":control,
         "failures":{"changedArguments":changed_arguments,"unsignedAddress":unsigned_address,
         "malformed":malformed,"exhausted":exhausted,"zero":zero,"missing":missing,"truncated":truncated,"duplicate":duplicate}}),

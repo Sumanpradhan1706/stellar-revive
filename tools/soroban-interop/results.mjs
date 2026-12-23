@@ -21,17 +21,22 @@ export function bind(bytes, protocol, digest) {
   return hash(bytes);
 }
 
-export function compare(protocol, report) {
+export function compare(protocol, report, experimental = false) {
   const rows = report.testResults.flatMap((s) => s.assertionResults);
   const results = {};
   for (const op of operations) {
-    const title = 'host evidence ' + op + ' CLI protocol ' + protocol;
+    const title =
+      (experimental ? 'option B ' : 'host evidence ') +
+      op +
+      ' CLI protocol ' +
+      protocol;
     const matches = rows.filter((r) => r.title === title);
     const row = matches.length === 1 ? matches[0] : undefined;
     results[op] =
       row?.status === 'passed'
         ? 'compatible'
-        : row?.status === 'failed' &&
+        : !experimental &&
+            row?.status === 'failed' &&
             row.failureMessages?.some((m) =>
               m.includes(
                 'Host resource XDR changed between modes. Preview rejected. Independent review required.',
@@ -51,15 +56,15 @@ export function compare(protocol, report) {
   };
 }
 
-export function accepted(status) {
+export function accepted(status, group = 'comparisons') {
   return protocols.every((p) => {
     const r = status.protocols[p];
     return (
       r?.probe === 'completed' &&
       r.exit === 0 &&
-      r.comparisons?.exit === 0 &&
-      r.comparisons.exact &&
-      operations.every((op) => r.comparisons.results[op] === 'compatible')
+      r[group]?.exit === 0 &&
+      r[group].exact &&
+      operations.every((op) => r[group].results[op] === 'compatible')
     );
   });
 }

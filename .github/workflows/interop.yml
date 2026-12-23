@@ -72,9 +72,9 @@ jobs:
           cargo clippy --workspace --all-targets --frozen -- -D warnings
           cargo test --workspace --frozen
           cargo build --workspace --frozen
-      - name: Run independent protocol probes and require all four CLI comparisons
+      - name: Run independent protocol probes and require four production and four Option B comparisons
         id: probe
-        timeout-minutes: 6
+        timeout-minutes: 10
         run: node tools/soroban-interop/run.mjs
       - name: Verify locked inputs
         if: always()

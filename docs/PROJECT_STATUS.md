@@ -1,10 +1,10 @@
 # Project status
 
-SR-006D adds [isolated host probes](SOROBAN_HOST_INTEROPERABILITY.md) from PR #8 merge `32b3aa2`. Both Rust graphs resolve. Windows Application Control blocked generated build scripts. No genuine host, Core or RPC execution has been verified for this milestone. Deployment remains disabled.
+SR-006D adds [isolated host probes](SOROBAN_HOST_INTEROPERABILITY.md) from PR #8 merge `32b3aa2`. Both Rust graphs resolve. Windows Application Control blocked generated build scripts. R2 verified host execution on protocols 27 and 30. Production preview rejected all four resource differences. R3 reached guarded preview in four controlled Option B replays. The new Rust probes await hosted verification. Real RPC and Core application remain unverified. Deployment remains disabled.
 
 SR-006C starts at PR #7 merge `a21bc50`. The [baseline checks](VERIFICATION.md#sr-006c) cover SR-006A/B only.
 
-SR-006A/B starts at PR #6 merge `d920f6a`. Its four PR jobs and all four merged-main jobs passed. R1 verified Testnet protocol 30 and a canonical ledger header using SDK 17.5.0. No real-host deployment simulation has been verified.
+SR-006A/B starts at PR #6 merge `d920f6a`. Its four PR jobs and all four merged-main jobs passed. R1 verified Testnet protocol 30 and a canonical ledger header using SDK 17.5.0. At that stage real-host deployment simulation was unverified.
 
 SR-005 starts from PR #4 merge `77b89fb`. All nine [SR-004C jobs passed](VERIFICATION.md#sr-005).
 

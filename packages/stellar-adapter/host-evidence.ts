@@ -45,6 +45,7 @@ const names = [
   'doubleEnforce',
 ] as const;
 type Pair = {
+  adjusted?: Record<'repeat' | 'independent' | 'next' | 'repriced', Experiment>;
   sensitivity: Record<(typeof names)[number], Experiment> & {
     operation: string;
   };
@@ -117,6 +118,15 @@ export function checkFailures(failures: Record<string, Failure>) {
   }
 }
 type Report = {
+  variations?: Record<
+    string,
+    Experiment & {
+      function: string;
+      liveUntil: number[];
+      inputAuth: string[];
+      error: string | null;
+    }
+  >;
   oneUnitControl: Failure;
   duplicateAuthAccepted: boolean;
   protocol: number;
@@ -339,22 +349,89 @@ export function bridge(s: Sample) {
   };
 }
 
+// Only R3 probes supply these diagnostics. Keep production comparison independent.
+function checkAdditional(r: Report, operation: 'upload' | 'create') {
+  const { adjusted, sensitivity } = r[operation];
+  if (!adjusted || !r.variations) throw Error('Missing R3 experiments');
+  const base = sensitivity.defaultEnforce;
+  expect(adjusted.repeat).toStrictEqual(base);
+  expect(adjusted.independent).toStrictEqual(base);
+  expect(adjusted.next).toStrictEqual({
+    ...base,
+    ledger: 101,
+    timestamp: 1004,
+    writes: sensitivity.nextEnforce.writes,
+    diagnostics: sensitivity.nextEnforce.diagnostics,
+  });
+  const price = adjusted.repriced;
+  expect(differences(base.transactionData, price.transactionData)).toEqual([
+    'fee',
+  ]);
+  expect(BigInt(price.estimatedFee)).toBeGreaterThan(BigInt(base.estimatedFee));
+  expect(price).toStrictEqual({
+    ...base,
+    instructionPrice: 20,
+    estimatedFee: resources(price.transactionData).fee,
+    transactionData: price.transactionData,
+  });
+  const auth = r.create.record.auth;
+  for (const [name, op, liveUntil, inputAuth] of [
+    ['existingCode', r.upload, [100099], []],
+    ['lastLive', r.create, [100], auth],
+    ['surplusUpload', r.upload, [], auth],
+    ['duplicateCreate', r.create, [100099], [...auth, ...auth]],
+  ] as const) {
+    const row = r.variations[name];
+    if (!row) throw Error('Missing variation ' + name);
+    expect(row).toMatchObject({
+      function: op.record.function,
+      mode: 'enforce',
+      ledger: 100,
+      timestamp: 999,
+    });
+    expect(row.inputAuth).toEqual(inputAuth);
+    expect(row.liveUntil).toEqual(liveUntil);
+    expect(row.events).toEqual([]);
+    expect(row.measuredInstructions).toBeGreaterThan(0);
+    if (name === 'duplicateCreate')
+      expect(row.error === null).toBe(r.duplicateAuthAccepted);
+    if (row.error === null) {
+      const data = resources(row.transactionData);
+      expect(row.result).toBe(op.record.result);
+      expect(row.estimatedFee).toBe(data.fee);
+      expect(row.estimatedInstructions).toBe(data.instructions);
+    } else {
+      expect(encode(x.ScError.fromXdr(row.error, 'base64'))).toBe(row.error);
+      expect(row.transactionData).toBeNull();
+      expect(row.result).toBeNull();
+      expect(row.writes).toEqual([]);
+    }
+  }
+}
+
 export async function readHost(
   protocol: number,
   operation: 'upload' | 'create',
 ) {
-  const run = process.env.SR_HOST_RUN;
+  const replay = process.env.SR_R2_REPLAY === '1';
+  const run = replay ? 'run-1k757q' : process.env.SR_HOST_RUN;
   if (!run || !/^run-[a-zA-Z0-9]{6}$/.test(run))
     throw Error('Missing current host run');
-  const path = `.tmp/soroban-interop/${run}/p${protocol}.json`;
+  const path = replay
+    ? '.tmp/SR-006D-R2-4d42133/publication/p' + protocol + '.json'
+    : `.tmp/soroban-interop/${run}/p${protocol}.json`;
   expect((await stat(path)).size).toBeLessThanOrEqual(262145);
   const bytes = await readFile(path);
   const historical = process.env.SR_R1_REPLAY === '1';
   if (historical) expect(protocol).toBe(27);
   expect(sha(bytes).toString('hex')).toBe(
-    historical
-      ? '05754a5f43ff8de88c8f5df136951022f0f604ea7b565efcd592f79bd8bb2972'
-      : process.env.SR_HOST_SHA256,
+    replay
+      ? protocol === 27
+        ? '9b5b54f61176c3df8d059226dbf078c4682268712faef1f50d7fb9be0fa7b365'
+        : '59451998f1030ff78d6cb7fac6bbda7fc2ca47c664f2c690509358a43002c823'
+      : historical
+        ? '05754a5f43ff8de88c8f5df136951022f0f604ea7b565efcd592f79bd8bb2972'
+        : process.env.SR_HOST_SHA256,
   );
   const r: Report = JSON.parse(bytes.toString('utf8'));
   expect(r.protocol).toBe(protocol);
@@ -373,6 +450,24 @@ export async function readHost(
     if (!exhausted) throw Error('Missing exhaustion');
     checkBudget(exhausted, r.oneUnitControl);
     checkMatrix(r[operation]);
+    if (!replay && process.env.SR_OPTION_B === '1')
+      checkAdditional(r, operation);
+  }
+  if (replay) {
+    expect(historical).toBe(false);
+    const dir = '.tmp/SR-006D-R2-4d42133/publication/';
+    expect(sha(await readFile(dir + 'host.zip')).toString('hex')).toBe(
+      '1c8f7f03415faa18874e62edcd4990a484aae8f0de995ea79d45d9c91e7a74d6',
+    );
+    expect(
+      JSON.parse(await readFile(dir + 'status.json', 'utf8')),
+    ).toMatchObject({
+      run,
+      digest: paymentDigest,
+      protocols: {
+        [protocol]: { probe: 'completed', sha256: sha(bytes).toString('hex') },
+      },
+    });
   }
   const wrap = ({ input, ...sample }: Observation) => ({
     input,
@@ -390,6 +485,38 @@ export async function readHost(
   expect(enforce.changes).toEqual(record.changes);
   const shared = { codeData, recordedData: record.transactionData };
   return {
+    // Matrix rows contain simulation writes, not a second TTL trace.
+    observation(
+      name: 'repeatEnforce' | 'independentEnforce' | 'doubleEnforce',
+    ) {
+      const m = r[operation].sensitivity;
+      const row = m[name];
+      const op = x.InvokeHostFunctionOp.fromXdr(m.operation, 'base64');
+      const data = x.SorobanTransactionData.fromXdr(
+        row.transactionData,
+        'base64',
+      );
+      const keys = data.resources.footprint.readWrite.map(encode);
+      expect(row.writes).toHaveLength(1);
+      return {
+        codeData,
+        recordedData: enforce.transactionData,
+        fn: encode(op.hostFunction),
+        input: { ...enforce.input, auth: op.auth.map(encode) },
+        reply: {
+          latestLedger: row.ledger,
+          transactionData: row.transactionData,
+          minResourceFee: row.estimatedFee,
+          results: [{ auth: row.auth, xdr: row.result }],
+          events: row.diagnostics,
+          stateChanges: row.writes.map((write, i) => ({
+            type: 'created',
+            key: keys[i],
+            ...(write as object),
+          })),
+        },
+      };
+    },
     record: { ...wrap(record), ...shared },
     enforce: { ...wrap(enforce), ...shared },
     stable:

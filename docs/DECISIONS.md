@@ -116,3 +116,7 @@ All local checks passed with 50 deterministic tests. Live Testnet identity and h
 ## SR-006D
 
 Pin one matching host and simulator per protocol in the [isolated host probes](SOROBAN_HOST_INTEROPERABILITY.md). Compare recording and enforcing runs on identical snapshots and preserve both estimates. Leave exact resource equality and all approval and terminal policies unchanged. Core application and actual RPC evidence remain separate gates.
+
+## SR-006D-R3
+
+Approve [Option B](RESOURCE-POLICY-PROPOSAL.md#sr-006d-r3) for isolated validation only. Freeze the first enforcement estimate after one identical pre-sign repeat. Keep authorization reconstruction, exact preview equality, fee ceilings, independent signatures, source reservations and terminal evidence rules intact. An experiment cannot authorize a release or change how any existing preparation or journal is interpreted.
