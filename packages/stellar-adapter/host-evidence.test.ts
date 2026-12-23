@@ -8,7 +8,15 @@ import {
   xdr as x,
 } from '@stellar/stellar-sdk';
 import { TESTNET_RPC_URL } from './src/index.js';
-import { checkFailures, readHost, type Failure } from './host-evidence.js';
+import {
+  checkMatrix,
+  checkBudget,
+  differences,
+  checkRepeat,
+  checkFailures,
+  readHost,
+  type Failure,
+} from './host-evidence.js';
 import {
   encode,
   evidence,
@@ -375,4 +383,169 @@ it('R1 checks host inputs independently and keeps a changed enforcing estimate o
   await expect(send(different)).rejects.toThrow();
   host.prepared = different;
   await expect(send(different)).rejects.toThrow();
+});
+
+const cap = {
+  ...cases.exhausted,
+  cpuLimit: 4336,
+  shadowLimit: 43360,
+  memory: 0,
+  instructions: 4444,
+};
+const control = { ...cap, cpuLimit: 1, shadowLimit: 10, instructions: 0 };
+it('distinguishes the one-unit control from ordinary exhaustion', () => {
+  checkBudget(cap, control);
+  checkBudget(cap, { ...control, instructions: 4444 });
+  for (const patch of [
+    { instructions: 0 },
+    { instructions: 4336 },
+    { cpuLimit: 1 },
+    { shadowLimit: 1 },
+    { error: cases.missing.error },
+    { modified: 1 },
+    { events: 1 },
+    { hasData: true },
+  ]) {
+    expect(() => checkBudget({ ...cap, ...patch }, control)).toThrow();
+  }
+  expect(() =>
+    checkBudget(cap, { ...control, error: cases.missing.error }),
+  ).toThrow();
+});
+
+const { data: estimate, code: codeKey } = scenario();
+it.each([
+  ['instructions', estimate({ instructions: 101 })],
+  ['fee', estimate({}, 501n)],
+  ['diskReadBytes', estimate({ diskReadBytes: 11 })],
+  ['writeBytes', estimate({ writeBytes: 5001 })],
+  [
+    'footprint',
+    estimate({
+      footprint: new x.LedgerFootprint({ readOnly: [codeKey], readWrite: [] }),
+    }),
+  ],
+] as const)(
+  'classifies %s drift and rejects it on identical replay',
+  (key, changed) => {
+    const reading = {
+      transactionData: estimate(),
+      memory: 10,
+      instructions: 100,
+      auth: [],
+    };
+    expect(differences(estimate(), changed)).toEqual([key]);
+    expect(() =>
+      checkRepeat(reading, { ...reading, transactionData: changed }),
+    ).toThrow();
+  },
+);
+it('requires unchanged measured CPU, memory and authorization in enforcement repeats', () => {
+  const reading = {
+    transactionData: estimate(),
+    memory: 10,
+    instructions: 100,
+    auth: ['one'],
+  };
+  checkRepeat(reading, { ...reading });
+  for (const patch of [
+    { instructions: 101 },
+    { memory: 11 },
+    { auth: ['two'] },
+    { auth: [] },
+  ]) {
+    expect(() => checkRepeat(reading, { ...reading, ...patch })).toThrow();
+  }
+});
+it('fails closed on archived entries, unknown extensions and trailing resource fields', () => {
+  const bytes = Buffer.from(estimate(), 'base64');
+  const v1 = Buffer.concat([
+    Buffer.from('000000010000000100000000', 'hex'),
+    bytes.subarray(4),
+  ]);
+  expect(x.SorobanTransactionData.fromXdr(v1).ext.type).toBe('resourceExt');
+  for (const raw of [
+    v1,
+    Buffer.concat([Buffer.from('00000002', 'hex'), bytes.subarray(4)]),
+    Buffer.concat([bytes, Buffer.alloc(4)]),
+  ]) {
+    expect(() => differences(estimate(), raw.toString('base64'))).toThrow();
+  }
+});
+
+it('validates the controlled A–H matrix and separates measured from adjusted CPU', () => {
+  const { fn, result, data } = scenario();
+  const base = {
+    ledger: 100,
+    function: encode(fn),
+    result: result.xdr,
+    auth: result.auth,
+    diagnostics: [],
+    events: [],
+    changes: [],
+    restored: [],
+    transactionData: data(),
+    fee: '500',
+    instructions: 100,
+    memory: 10,
+  };
+  const input = { protocol: 27, source, network: 'controlled', auth: [] };
+  const regular = {
+    mode: 'enforce',
+    ledger: 100,
+    timestamp: 999,
+    instructionPrice: 10,
+    transactionData: data(),
+    measuredInstructions: 100,
+    measuredMemory: 10,
+    estimatedInstructions: 100,
+    estimatedFee: '500',
+    auth: [],
+    result: result.xdr,
+    events: [],
+    diagnostics: [],
+    writes: [],
+  };
+  const adjusted = {
+    ...regular,
+    estimatedInstructions: 50100,
+    transactionData: data({ instructions: 50100 }, 650n),
+    estimatedFee: '650',
+  };
+  const later = { ...regular, ledger: 101, timestamp: 1004 };
+  const price = {
+    ...regular,
+    instructionPrice: 20,
+    estimatedFee: '501',
+    transactionData: data({}, 501n),
+  };
+  const pair: Parameters<typeof checkMatrix>[0] = {
+    record: { ...base, input: { ...input, mode: 'record' } },
+    enforce: { ...base, input: { ...input, mode: 'enforce' } },
+    sensitivity: {
+      operation: encode(
+        new x.InvokeHostFunctionOp({ hostFunction: fn, auth: [] }),
+      ),
+      defaultAdjustment: { ...adjusted, mode: 'record' },
+      defaultEnforce: adjusted,
+      nextLedger: { ...later, mode: 'record' },
+      nextEnforce: later,
+      doubleInstructionPrice: { ...price, mode: 'record' },
+      doubleEnforce: price,
+      repeatEnforce: regular,
+      independentEnforce: regular,
+    },
+  };
+  checkMatrix(pair);
+  for (const patch of [
+    { defaultEnforce: { ...adjusted, measuredInstructions: 50100 } },
+    { independentEnforce: { ...regular, auth: ['substitution'] } },
+    { nextEnforce: regular },
+    { repeatEnforce: price },
+    { unexpected: regular },
+  ]) {
+    expect(() =>
+      checkMatrix({ ...pair, sensitivity: { ...pair.sensitivity, ...patch } }),
+    ).toThrow();
+  }
 });

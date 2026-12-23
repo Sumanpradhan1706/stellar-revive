@@ -1,3 +1,11 @@
+import {
+  protocols,
+  operations,
+  accepted,
+  compare,
+  bind,
+  hash,
+} from './results.mjs';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
@@ -35,8 +43,8 @@ const bin = join(
   process.env.CARGO_TARGET_DIR ?? 'tools/soroban-interop/target',
   'debug',
 );
-const required = [];
-for (const protocol of [27, 30]) {
+
+for (const protocol of protocols) {
   const exe = join(
     bin,
     `interop-${protocol}${process.platform === 'win32' ? '.exe' : ''}`,
@@ -46,16 +54,24 @@ for (const protocol of [27, 30]) {
     timeout: 30000,
     maxBuffer: 262145,
   });
-  const result = { exit: child.status, signal: child.signal };
+  const result = {
+    exit: child.status,
+    signal: child.signal,
+    comparisons: { results: { upload: 'missing', create: 'missing' } },
+    budget: (child.stderr ?? '')
+      .split(/\r?\n/)
+      .filter((line) => line.startsWith('protocol='))
+      .slice(0, 4)
+      .map((line) => line.slice(0, 512)),
+  };
   status.protocols[protocol] = result;
   try {
     if (child.error) throw child.error;
     assert.equal(child.status, 0, 'probe failed');
     const evidence = JSON.parse(child.stdout);
-    assert.equal(evidence.protocol, protocol);
-    assert.equal(evidence.digest, digest);
+    result.sha256 = bind(child.stdout, protocol, digest);
     writeFileSync(join(out, `p${protocol}.json`), child.stdout, { flag: 'wx' });
-    for (const op of ['upload', 'create']) {
+    for (const op of operations) {
       const { record, enforce } = evidence[op];
       process.stdout.write(
         JSON.stringify({
@@ -66,7 +82,6 @@ for (const protocol of [27, 30]) {
           identical: record.transactionData === enforce.transactionData,
         }) + '\n',
       );
-      required.push(`host evidence ${op} CLI protocol ${protocol}`);
     }
     result.probe = 'completed';
   } catch (error) {
@@ -79,45 +94,57 @@ for (const protocol of [27, 30]) {
   }
   save();
 }
+for (const protocol of protocols) {
+  const result = status.protocols[protocol];
+  if (result.probe !== 'completed') continue;
+  try {
+    const file = join(out, 'checks-' + protocol + '.json');
+    assert.equal(
+      hash(readFileSync(join(out, 'p' + protocol + '.json'))),
+      result.sha256,
+    );
+    const tests = spawnSync(
+      process.execPath,
+      [
+        'node_modules/pnpm/bin/pnpm.cjs',
+        'exec',
+        'vitest',
+        'run',
+        'packages/stellar-adapter/deployment.test.ts',
+        '-t',
+        'host evidence (upload|create) CLI protocol ' + protocol + '$',
+        '--reporter=default',
+        '--reporter=json',
+        '--outputFile.json=' + file,
+      ],
+      {
+        env: {
+          ...process.env,
+          SR_R1_REPLAY: '0',
+          SR_HOST_EVIDENCE: '1',
+          SR_HOST_RUN: run,
+          SR_HOST_SHA256: result.sha256,
+        },
+        timeout: 120000,
+        stdio: 'inherit',
+      },
+    );
+    result.comparisons.exit = tests.status;
+    result.comparisons.signal = tests.signal;
+    if (tests.error) throw tests.error;
+    const report = JSON.parse(readFileSync(file, 'utf8'));
+    Object.assign(result.comparisons, compare(protocol, report));
+  } catch (error) {
+    result.comparisons.reason = String(error.message).slice(0, 512);
+  }
+  process.stdout.write(
+    JSON.stringify({ protocol, comparisons: result.comparisons }) + '\n',
+  );
+  save();
+}
+status.comparisons = { verified: accepted(status) };
+save();
 assert(
-  Object.values(status.protocols).every((r) => r.probe === 'completed') &&
-    required.length === 4,
-  'Both protocol probes are required',
+  status.comparisons.verified,
+  'Both protocols and all four exact CLI comparisons must pass',
 );
-const file = join(out, 'checks.json');
-const tests = spawnSync(
-  process.execPath,
-  [
-    'node_modules/pnpm/bin/pnpm.cjs',
-    'exec',
-    'vitest',
-    'run',
-    'packages/stellar-adapter/deployment.test.ts',
-    '-t',
-    'host evidence',
-    '--reporter=default',
-    '--reporter=json',
-    '--outputFile.json=' + file,
-  ],
-  {
-    env: { ...process.env, SR_HOST_EVIDENCE: '1', SR_HOST_RUN: run },
-    timeout: 120000,
-    stdio: 'inherit',
-  },
-);
-status.comparisons = {
-  exit: tests.status,
-  signal: tests.signal,
-  verified: false,
-};
-save();
-if (tests.error) throw tests.error;
-assert.equal(tests.status, 0);
-const report = JSON.parse(readFileSync(file, 'utf8'));
-const passed = report.testResults
-  .flatMap((s) => s.assertionResults)
-  .filter((t) => t.status === 'passed')
-  .map((t) => t.title);
-assert.deepEqual(passed.sort(), required.sort());
-status.comparisons = { exit: 0, verified: true, passed };
-save();

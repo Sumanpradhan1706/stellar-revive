@@ -735,6 +735,7 @@ for (const hostMode of [false, true]) {
       : process.env.SR_VERIFY_DEPLOYMENT) !== '1'
   )
     continue;
+  const historical = hostMode && process.env.SR_R1_REPLAY === '1';
   it.each([
     ['upload', 27],
     ['create', 27],
@@ -742,7 +743,9 @@ for (const hostMode of [false, true]) {
     ['create', 30],
   ] as const)(
     hostMode
-      ? 'host evidence %s CLI protocol %i'
+      ? historical
+        ? 'R1 rejection %s CLI protocol %i'
+        : 'host evidence %s CLI protocol %i'
       : 'verified SR-005 payment WASM through the controlled %s CLI protocol %i',
     async (operation, protocol) => {
       vi.restoreAllMocks();
@@ -820,7 +823,8 @@ for (const hostMode of [false, true]) {
           Networks.TESTNET,
         );
         tx.sign(fixture);
-        await writeFile(signed, tx.toXDR());
+        const signedBytes = tx.toXDR();
+        await writeFile(signed, signedBytes);
         const calls = methods.length;
         const verify = (d = digest, h = hash) =>
           cli(
@@ -841,6 +845,7 @@ for (const hostMode of [false, true]) {
         expect((await verify()).status).toBe(1);
         expect(methods).toHaveLength(calls);
         clock.mockReturnValue(1000000);
+        const onValidated = vi.fn();
         mockRpc(
           bytes,
           operation === 'create' ? 'active' : '',
@@ -848,7 +853,11 @@ for (const hostMode of [false, true]) {
           protocol,
           true,
           host
-            ? { ...host.enforce, prepared: JSON.parse(original).unsignedXdr }
+            ? {
+                ...host.enforce,
+                onValidated,
+                prepared: JSON.parse(original).unsignedXdr,
+              }
             : undefined,
         );
         const preview = (...extra: string[]) =>
@@ -869,9 +878,13 @@ for (const hostMode of [false, true]) {
             ...extra,
           );
         const previewed = await preview();
+        if (host) expect(onValidated).toHaveBeenCalledTimes(1);
+        expect(await readFile(signed, 'utf8')).toBe(signedBytes);
+        if (historical) expect(host?.stable).toBe(false);
         if (host && !host.stable) {
           expect(previewed.status).toBe(1);
           expect(await readFile(prepared, 'utf8')).toBe(original);
+          if (historical) return;
           throw Error(
             'Host resource XDR changed between modes. Preview rejected. Independent review required.',
           );

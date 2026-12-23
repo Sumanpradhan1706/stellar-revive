@@ -190,6 +190,7 @@ export interface HostInput {
 }
 
 interface HostResponse {
+  onValidated?: () => void;
   input: HostInput;
   fn: string;
   reply: { results: { auth: string[] }[]; transactionData: string };
@@ -474,6 +475,7 @@ function mockRpc(
           TransactionBuilder.fromXDR(params.transaction, Networks.TESTNET)
             .signatures,
         ).toHaveLength(0);
+        host?.onValidated?.();
         if (change === 'stall') return new Promise<Response>(() => {});
         result =
           change === 'restore'

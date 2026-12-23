@@ -21,6 +21,9 @@ use soroban_simulation::{
 use std::{collections::BTreeMap, rc::Rc};
 
 const DIGEST: &str = "a36e8f4899c1259cf994e77bc9cd814db2a6718b487b195f8f477f39a78a625b";
+// 4344 XDR bytes cost 4444 ordinary CPU units under the pinned test model.
+// The 10x shadow allowance covers serialization before ValDeser on both hosts.
+const CPU_LIMIT: i64 = 4336;
 const SEED: [u8; 32] = [7; 32];
 const AMOUNT: u64 = 9_007_199_254_740_993;
 
@@ -153,7 +156,7 @@ impl Probe {
         use ScErrorCode::{InvalidAction, UnexpectedType};
         let (expected, cause) = match name {
             "malformed" => (ScError::WasmVm(InvalidAction), None),
-            "exhausted" => (ScError::Budget(ScErrorCode::ExceededLimit), None),
+            "exhausted" | "oneUnitControl" => (ScError::Budget(ScErrorCode::ExceededLimit), None),
             "zero" => (ScError::Context(InvalidAction), Some(ScError::Contract(2))),
             "truncated" => (
                 ScError::Context(InvalidAction),
@@ -173,12 +176,21 @@ impl Probe {
             .err()
             .with_context(|| format!("{name} unexpectedly succeeded"))?;
         let actual = ScError::try_from(&err)?;
-        let evidence = json!({
+        let mut evidence = json!({
             "error":encode(&actual),
             "diagnostics":s.diagnostic_events.iter().map(encode).collect::<Vec<_>>(),
             "modified":s.modified_entries.len(),"events":s.contract_events.len(),
             "hasData":s.transaction_data.is_some(),"instructions":s.simulated_instructions
         });
+        if matches!(name, "exhausted" | "oneUnitControl") {
+            let limit = self.prices.tx_max_instructions;
+            evidence["cpuLimit"] = json!(limit);
+            evidence["shadowLimit"] = json!(limit * 10);
+            evidence["memory"] = json!(s.simulated_memory);
+            eprintln!("protocol={} {name} cpu={}/{} shadowLimit={} memory={} error={actual:?} modified={} events={} data={}",
+                self.ledger.protocol_version,s.simulated_instructions,limit,limit*10,s.simulated_memory,
+                s.modified_entries.len(),s.contract_events.len(),s.transaction_data.is_some());
+        }
         ensure!(
             actual == expected
                 && s.transaction_data.is_none()
@@ -188,7 +200,11 @@ impl Probe {
             "{name}: expected {expected:?}, got {actual:?}: {evidence}"
         );
         if name == "exhausted" {
-            ensure!(self.prices.tx_max_instructions == 1 && s.simulated_instructions > 1);
+            ensure!(
+                self.prices.tx_max_instructions == CPU_LIMIT
+                    && i64::from(s.simulated_instructions) > CPU_LIMIT,
+                "ordinary CPU exhaustion not established"
+            );
         }
         // Constructor and account-auth wrappers deliberately mask the original cause.
         // Match all typed arguments after the human-readable message.
@@ -321,27 +337,99 @@ impl Probe {
         }))
     }
 
-    // Vary one input at a time. These estimates never replace the baseline.
-    fn sensitivity(&self, f: &HostFunction) -> Result<Value> {
-        let estimate = |ledger: &LedgerInfo,
-                        prices: &NetworkConfig,
-                        adjustment: SimulationAdjustmentConfig|
-         -> Result<String> {
+    // Rebuild the authorization tree independently of the recording output.
+    fn operation(f: &HostFunction, expected: &ScVal) -> Result<InvokeHostFunctionOp> {
+        let auth = match (f, expected) {
+            (HostFunction::UploadContractWasm(_), ScVal::Bytes(_)) => vec![],
+            (HostFunction::CreateContractV2(args), ScVal::Address(address)) => {
+                let child = SorobanAuthorizedInvocation {
+                    function: SorobanAuthorizedFunction::ContractFn(InvokeContractArgs {
+                        contract_address: address.clone(),
+                        function_name: ScSymbol("__constructor".try_into()?),
+                        args: args.constructor_args.clone(),
+                    }),
+                    sub_invocations: Default::default(),
+                };
+                vec![SorobanAuthorizationEntry {
+                    credentials: SorobanCredentials::SourceAccount,
+                    root_invocation: SorobanAuthorizedInvocation {
+                        function: SorobanAuthorizedFunction::CreateContractV2HostFn(args.clone()),
+                        sub_invocations: vec![child].try_into()?,
+                    },
+                }]
+            }
+            _ => anyhow::bail!("unsupported experiment"),
+        };
+        Ok(InvokeHostFunctionOp {
+            host_function: f.clone(),
+            auth: auth.try_into()?,
+        })
+    }
+
+    fn matrix(
+        &self,
+        op: &InvokeHostFunctionOp,
+        first: &Simulation,
+        second: &Simulation,
+    ) -> Result<Value> {
+        let independent =
+            InvokeHostFunctionOp::from_xdr(op.to_xdr(Limits::none())?, Limits::none())?;
+        ensure!(independent.auth.as_slice() == first.auth.as_slice());
+        let replay = |ledger: &LedgerInfo,
+                      prices: &NetworkConfig,
+                      adjustment: SimulationAdjustmentConfig,
+                      mode: Auth,
+                      operation: &InvokeHostFunctionOp|
+         -> Result<Value> {
+            let recording = matches!(&mode, Auth::Recording(_));
+            let baseline = if recording { first } else { second };
             let s = simulate_invoke_host_function_op(
                 Rc::new(self.snapshot.clone()),
                 prices,
                 &adjustment,
                 ledger,
-                f.clone(),
-                Auth::recording(true, true),
+                operation.host_function.clone(),
+                mode,
                 &self.source,
                 SEED,
                 true,
             )?;
-            s.invoke_result?;
-            Ok(encode(
-                &s.transaction_data.context("missing sensitivity data")?,
-            ))
+            let data = s.transaction_data.context("missing matrix data")?;
+            let result = s.invoke_result?;
+            ensure!(
+                Some(&result) == baseline.invoke_result.as_ref().ok()
+                    && s.auth == baseline.auth
+                    && s.contract_events == baseline.contract_events
+                    && data.resources.footprint
+                        == baseline
+                            .transaction_data
+                            .as_ref()
+                            .context("missing reference")?
+                            .resources
+                            .footprint
+            );
+            if ledger.sequence_number == self.ledger.sequence_number {
+                ensure!(
+                    s.modified_entries == baseline.modified_entries
+                        && s.diagnostic_events == baseline.diagnostic_events
+                        && s.simulated_instructions == baseline.simulated_instructions
+                        && s.simulated_memory == baseline.simulated_memory
+                );
+            }
+            Ok(json!({
+                "mode":if recording {"record"} else {"enforce"},
+                "ledger":ledger.sequence_number,"timestamp":ledger.timestamp,
+                "instructionPrice":prices.fee_configuration.fee_per_instruction_increment,
+                "measuredInstructions":s.simulated_instructions,"measuredMemory":s.simulated_memory,
+                "transactionData":encode(&data),"estimatedInstructions":data.resources.instructions,
+                "estimatedFee":data.resource_fee.to_string(),"result":encode(&result),
+                "auth":s.auth.iter().map(encode).collect::<Vec<_>>(),
+                "diagnostics":s.diagnostic_events.iter().map(encode).collect::<Vec<_>>(),
+                "events":s.contract_events.iter().map(encode).collect::<Vec<_>>(),
+                "writes":s.modified_entries.iter().map(|d|json!({
+                    "before":d.state_before.as_ref().map(encode),"after":d.state_after.as_ref().map(encode)
+                })).collect::<Vec<_>>()
+            }))
         };
         let mut prices = config();
         prices.fee_configuration.fee_per_instruction_increment *= 2;
@@ -349,10 +437,38 @@ impl Probe {
         later.sequence_number += 1;
         later.timestamp += 5;
         let none = SimulationAdjustmentConfig::no_adjustments;
+        let default = SimulationAdjustmentConfig::default_adjustment;
+        let record = || Auth::recording(true, true);
+        let enforce = || Auth::Enforcing(first.auth.clone());
+        let ledger = &self.ledger;
+        let base = &self.prices;
+        let repeated = replay(ledger, base, none(), enforce(), op)?;
+        let rebuilt = replay(
+            ledger,
+            base,
+            none(),
+            Auth::Enforcing(independent.auth.to_vec()),
+            &independent,
+        )?;
+        ensure!(
+            repeated == rebuilt
+                && repeated["transactionData"]
+                    == encode(
+                        second
+                            .transaction_data
+                            .as_ref()
+                            .context("missing enforcement data")?
+                    )
+        );
         Ok(json!({
-            "doubleInstructionPrice": estimate(&self.ledger, &prices, none())?,
-            "nextLedger": estimate(&later, &self.prices, none())?,
-            "defaultAdjustment": estimate(&self.ledger, &self.prices, SimulationAdjustmentConfig::default_adjustment())?
+            "operation":encode(&independent),
+            "defaultAdjustment":replay(ledger,base,default(),record(),op)?,
+            "defaultEnforce":replay(ledger,base,default(),enforce(),op)?,
+            "repeatEnforce":repeated,"independentEnforce":rebuilt,
+            "nextLedger":replay(&later,base,none(),record(),op)?,
+            "nextEnforce":replay(&later,base,none(),enforce(),op)?,
+            "doubleInstructionPrice":replay(ledger,&prices,none(),record(),op)?,
+            "doubleEnforce":replay(ledger,&prices,none(),enforce(),op)?
         }))
     }
 
@@ -371,10 +487,11 @@ impl Probe {
         for field in ["result", "auth", "events", "changes", "restored"] {
             ensure!(a[field] == b[field], "mode divergence in {field}");
         }
+        let op = Self::operation(f, &expected)?;
+        let sensitivity = self.matrix(&op, &first, &second)?;
         ensure!(second.invoke_result? == expected);
-        let sensitivity = self.sensitivity(f)?;
-        ensure!(sensitivity["doubleInstructionPrice"] != a["transactionData"]);
-        ensure!(sensitivity["defaultAdjustment"] != a["transactionData"]);
+        ensure!(sensitivity["doubleInstructionPrice"]["transactionData"] != a["transactionData"]);
+        ensure!(sensitivity["defaultAdjustment"]["transactionData"] != a["transactionData"]);
         let key = second
             .transaction_data
             .unwrap()
@@ -406,6 +523,8 @@ fn experiment(bytes: &[u8], protocol: u32) -> Result<Value> {
         Auth::recording(true, true),
     )?;
     p.prices.tx_max_instructions = 1;
+    let control = p.reject("oneUnitControl", &upload, Auth::recording(true, true))?;
+    p.prices.tx_max_instructions = CPU_LIMIT;
     let exhausted = p.reject("exhausted", &upload, Auth::recording(true, true))?;
     p.prices = config();
     let (uploaded, empty) = p.pair(&upload, ScVal::Bytes(ScBytes(hash.to_vec().try_into()?)))?;
@@ -484,7 +603,7 @@ fn experiment(bytes: &[u8], protocol: u32) -> Result<Value> {
     }
     Ok(
         json!({"protocol":protocol,"digest":DIGEST,"upload":uploaded,"create":created,"getters":getters,
-        "duplicateAuthAccepted":duplicate_auth_accepted,
+        "duplicateAuthAccepted":duplicate_auth_accepted,"oneUnitControl":control,
         "failures":{"changedArguments":changed_arguments,"unsignedAddress":unsigned_address,
         "malformed":malformed,"exhausted":exhausted,"zero":zero,"missing":missing,"truncated":truncated,"duplicate":duplicate}}),
     )

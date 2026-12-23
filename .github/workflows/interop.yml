@@ -29,6 +29,7 @@ jobs:
           test "$(node node_modules/pnpm/bin/pnpm.cjs -v)" = 10.34.10
           node node_modules/pnpm/bin/pnpm.cjs build
           node node_modules/pnpm/bin/pnpm.cjs exec vitest run packages/stellar-adapter/host-evidence.test.ts
+          node --test tools/soroban-interop/results.test.mjs
       - name: Install pinned Rust toolchain
         working-directory: contracts
         run: rustup toolchain install 1.92.0 --profile minimal --component rustfmt,clippy --target wasm32v1-none
@@ -71,7 +72,7 @@ jobs:
           cargo clippy --workspace --all-targets --frozen -- -D warnings
           cargo test --workspace --frozen
           cargo build --workspace --frozen
-      - name: Execute both isolated hosts and require four CLI comparisons
+      - name: Run independent protocol probes and require all four CLI comparisons
         id: probe
         timeout-minutes: 6
         run: node tools/soroban-interop/run.mjs
