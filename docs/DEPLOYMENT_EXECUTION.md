@@ -66,3 +66,7 @@ Use `--json` for compact reports. Argument parser errors use sanitized stderr. N
 ## Evidence boundary
 
 Synthetic fixtures exercise wire encodings and transaction decisions. Additional tests use authenticated payment bytes and synthetic responses. Neither exercises a real host. The [host lifecycle](https://github.com/stellar/rs-soroban-env/blob/v30.0.1/soroban-env-host/src/host/lifecycle.rs#L183-L291) and [simulation source](https://github.com/stellar/rs-soroban-env/blob/v30.0.1/soroban-simulation/src/simulation.rs#L173-L202) inform these expectations. Before enabling any writes, independently reproduce recording and enforcement on a compatible isolated host and verify authorization trees, fees, footprints, return commitments, TTL changes and constructor storage. Review actual success and failure metadata and ledger timing. No live deployment, recovery after reset or distributed exactly-once guarantee has been demonstrated.
+
+## SR-006D
+
+The [isolated host probes](SOROBAN_HOST_INTEROPERABILITY.md) check preview against the enforcing estimate. A different resource encoding must stop preview. These probes cannot establish inclusion, fee refunds or terminal journal eligibility. Both production dispatch restrictions remain in place.

@@ -84,6 +84,8 @@ After building the CLI and placing the release WASM as described in the sample g
 node apps/cli/dist/index.js inspect-artifact examples/payment-demo/revive.yaml --contract payment --json
 ```
 
+SR-006D adds [isolated host probes](docs/SOROBAN_HOST_INTEROPERABILITY.md) for protocols 27 and 30. Both host runs await a compatible runner. The controlled CLI tests cannot establish Core application or RPC interoperability.
+
 ## Blueprint version 1
 
 See [the minimal example](examples/minimal/revive.yaml). Required fields are `version: 1`, `project`, `network: testnet`, and `accounts` (1–100 entries). Names are 1–63 lowercase letters/digits separated by single hyphens, beginning with a letter. Account names must be unique. Unknown fields, private-key fields, duplicate YAML keys, multiple documents, aliases and explicit tags are rejected. Files are limited to 64 KiB.

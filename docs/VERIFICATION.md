@@ -1,3 +1,13 @@
+# SR-006D-R1
+
+The Windows default suite passed 605 cases across 20 files, preserving 585 and adding [20 controlled regressions](../packages/stellar-adapter/host-evidence.test.ts). They exercise structured host error attribution and full unsigned request binding. Two runs with missing executables recorded independent failures for both protocols and isolated stale evidence. Frozen Cargo metadata and formatting passed. Application Control error 4551 blocked native builds, tests and Clippy. [Pinned source expectations](SOROBAN_HOST_INTEROPERABILITY.md#r1-failure-attribution) await Linux execution. No real host, Core or RPC result is claimed.
+
+# SR-006D
+
+PR #8 head `e3c6c1c` passed [TypeScript](https://github.com/Sumanpradhan1706/stellar-revive/actions/runs/50889270384) and [payment](https://github.com/Sumanpradhan1706/stellar-revive/actions/runs/50889270487). Merge `32b3aa2` passed [TypeScript](https://github.com/Sumanpradhan1706/stellar-revive/actions/runs/50889843189) and [payment](https://github.com/Sumanpradhan1706/stellar-revive/actions/runs/50889843319). Those eight jobs cover SR-006C.
+
+The local default suite passed 585 tests across 19 files including two new controlled bridge cases. Missing host reports failed all four opt-in comparisons. Frozen Cargo resolution and formatting passed. Windows Application Control error 4551 prevented compilation, Clippy and native tests. See the [isolated host probes](SOROBAN_HOST_INTEROPERABILITY.md) for reproduction and the remaining evidence requirements.
+
 # SR-006C-R1
 
 The Windows default run passed 583 tests across 19 files. It preserves the previous 540 cases and adds 43 controlled regressions. Before correction, an inconsistent balance at one ledger reached the synthetic sender, conflicting transaction metadata produced both terminal outcomes, and a rejected transport could still write a delayed body. The [execution suite](../packages/stellar-adapter/deployment-execution.test.ts) checks these cases, header continuity, source sequence metadata, reservation retention and interruption.

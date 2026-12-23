@@ -1,0 +1,18 @@
+[package]
+name = "interop-30"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.92"
+publish = false
+
+[[bin]]
+name = "interop-30"
+path = "../main.rs"
+
+[dependencies]
+anyhow.workspace = true
+base64.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+soroban-env-host = { version = "=30.0.1", features = ["recording_mode"] }
+soroban-simulation = "=30.0.1"

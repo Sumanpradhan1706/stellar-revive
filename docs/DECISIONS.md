@@ -112,3 +112,7 @@ All local checks passed with 50 deterministic tests. Live Testnet identity and h
 - R1 separates the pinned module's declared environment 27.0 from the reviewed Testnet operation protocols 27 and 30. Require one matching version from source through simulation. Store it in `sr006-prepared-2` and reject the earlier unversioned observation. No migration or inferred protocol.
 - Use canonical account extension counters under CAP-0033. An outer sponsorship descriptor can veto an observation. Its omission cannot establish eligibility. See the [evidence policy](DEPLOYMENT_PREPARATION.md#protocol-and-sponsorship-evidence).
 - Preserve the shared source reservation boundary. No new journal, closure, signing or dispatch route is introduced.
+
+## SR-006D
+
+Pin one matching host and simulator per protocol in the [isolated host probes](SOROBAN_HOST_INTEROPERABILITY.md). Compare recording and enforcing runs on identical snapshots and preserve both estimates. Leave exact resource equality and all approval and terminal policies unchanged. Core application and actual RPC evidence remain separate gates.

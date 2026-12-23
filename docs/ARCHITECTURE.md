@@ -66,3 +66,7 @@ The isolated Cargo workspace owns the [payment contract](SOROBAN_CONTRACTS.md). 
 ## SR-006C
 
 [Deployment execution](DEPLOYMENT_EXECUTION.md) keeps approval, evidence comparison, state transitions and reconciliation decisions in core. The CLI reads bounded artifacts, verifies Git exclusions and supplies the existing source journal. Only the Stellar adapter interprets host functions, resource data, transaction metadata and ledger entries. Classic and Soroban share the bounded HTTPS exchange and canonical RPC parser. The deployment read path permits only history queries through that exchange. The write path has no live socket. The public coordinator supplies no dispatch callback.
+
+## SR-006D
+
+The [isolated host probes](SOROBAN_HOST_INTEROPERABILITY.md) use a separate test-only Cargo workspace. Rust emits host XDR and TTL evidence. Test code checks the conversion into controlled simulation replies and drives the existing CLI. Production imports neither the runner nor the bridge.

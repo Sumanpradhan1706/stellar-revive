@@ -1,3 +1,4 @@
+import { bridge, readHost, type Sample } from './host-evidence.js';
 import * as policy from '../deployment-policy.mjs';
 import { request } from './src/accounts.js';
 
@@ -663,16 +664,89 @@ it('requires canonical successful diagnostics and rejects application events fro
     ).toThrow();
   }
 });
-if (process.env.SR_VERIFY_DEPLOYMENT === '1') {
+it.each(['upload', 'create'] as const)(
+  'keeps controlled %s evidence intact through the host bridge',
+  (operation) => {
+    const { code, instance, response, result, data } = scenario(operation);
+    const change = (key: string, readOnly: boolean) => ({
+      key,
+      readOnly,
+      old: readOnly ? 100099 : 0,
+      new: 100099,
+      keyHash: sha(Buffer.from(key, 'base64')).toString('base64'),
+      after: readOnly ? null : 'opaque-write',
+    });
+    const sample: Sample = {
+      ledger: 100,
+      function: 'opaque-input',
+      result: result.xdr,
+      auth: result.auth,
+      events: [],
+      diagnostics: ['opaque-event'],
+      changes:
+        operation === 'upload'
+          ? [change(encode(code), false)]
+          : [change(encode(code), true), change(encode(instance), false)],
+      restored: [],
+      transactionData: response.transactionData,
+      fee: '500',
+      instructions: 100,
+      memory: 123,
+    };
+    const reply = bridge(sample);
+    expect(reply).toEqual({
+      ...response,
+      events: sample.diagnostics,
+      stateChanges: [
+        {
+          type: 'created',
+          key: encode(operation === 'upload' ? code : instance),
+          before: null,
+          after: 'opaque-write',
+        },
+      ],
+    });
+    const changed = data({ instructions: 101 });
+    expect(
+      bridge({ ...sample, instructions: 101, transactionData: changed })
+        .transactionData,
+    ).toBe(changed);
+    expect(bridge({ ...sample, auth: ['extra'] }).results[0]?.auth).toEqual([
+      'extra',
+    ]);
+    for (const patch of [
+      { events: ['event'] },
+      { restored: [0] },
+      { instructions: 99 },
+      { fee: '501' },
+      { changes: [] },
+      { changes: sample.changes.concat(sample.changes) },
+      { changes: sample.changes.map((c) => ({ ...c, new: 0 })) },
+      { unknown: true },
+    ]) {
+      expect(() => bridge({ ...sample, ...patch })).toThrow();
+    }
+  },
+);
+for (const hostMode of [false, true]) {
+  if (
+    (hostMode
+      ? process.env.SR_HOST_EVIDENCE
+      : process.env.SR_VERIFY_DEPLOYMENT) !== '1'
+  )
+    continue;
   it.each([
     ['upload', 27],
     ['create', 27],
     ['upload', 30],
     ['create', 30],
   ] as const)(
-    'verified SR-005 payment WASM through the controlled %s CLI protocol %i',
+    hostMode
+      ? 'host evidence %s CLI protocol %i'
+      : 'verified SR-005 payment WASM through the controlled %s CLI protocol %i',
     async (operation, protocol) => {
       vi.restoreAllMocks();
+      const host = hostMode ? await readHost(protocol, operation) : undefined;
       const bytes = await readFile(
         '.tmp/SR-005-R1-8a16f78/extracted/payment.wasm',
       );
@@ -683,7 +757,17 @@ if (process.env.SR_VERIFY_DEPLOYMENT === '1') {
       await writeFile(join(root, 'contracts/payment.wasm'), bytes);
       await writeFile(
         join(root, 'intent.json'),
-        JSON.stringify({ ...intent, wasmHash }),
+        JSON.stringify({
+          ...intent,
+          wasmHash,
+          ...(host
+            ? {
+                maxFeeStroops: '1000100',
+                maxResourceFee: '1000000',
+                maxInstructions: '100000000',
+              }
+            : {}),
+        }),
       );
       await writeFile(join(root, 'bindings.json'), bindings);
       const first = await cli('plan');
@@ -691,7 +775,14 @@ if (process.env.SR_VERIFY_DEPLOYMENT === '1') {
       expect(first).toEqual(await cli('plan'));
       expect(fetch).not.toHaveBeenCalled();
       const clock = vi.spyOn(Date, 'now').mockReturnValue(1000000);
-      mockRpc(bytes, operation === 'create' ? 'active' : '', 1000, protocol);
+      mockRpc(
+        bytes,
+        operation === 'create' ? 'active' : '',
+        1000,
+        protocol,
+        false,
+        host?.record,
+      );
       const cwd = process.cwd();
       const prepared = '.stellar-transactions/test.prepared.json',
         signed = '.stellar-transactions/test.signed.xdr';
@@ -756,6 +847,9 @@ if (process.env.SR_VERIFY_DEPLOYMENT === '1') {
           1000,
           protocol,
           true,
+          host
+            ? { ...host.enforce, prepared: JSON.parse(original).unsignedXdr }
+            : undefined,
         );
         const preview = (...extra: string[]) =>
           cli(
@@ -775,6 +869,13 @@ if (process.env.SR_VERIFY_DEPLOYMENT === '1') {
             ...extra,
           );
         const previewed = await preview();
+        if (host && !host.stable) {
+          expect(previewed.status).toBe(1);
+          expect(await readFile(prepared, 'utf8')).toBe(original);
+          throw Error(
+            'Host resource XDR changed between modes. Preview rejected. Independent review required.',
+          );
+        }
         expect(previewed.status).toBe(0);
         expect(JSON.parse(previewed.out)).toMatchObject({
           state: 'preview',

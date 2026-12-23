@@ -86,3 +86,7 @@ The read helper accepts only getNetwork, getLedgerEntries, getLatestLedger and s
 ## Remaining work
 
 The RPC is a trusted observer. Cross-request evidence is not atomic. Simulation, apparent vacancy and local signature verification confer no permission to submit. [SR-006C](DEPLOYMENT_EXECUTION.md) uses the v4 [source journal](TRANSACTION_ATTEMPTS.md), a fresh preflight and sequence check, exclusive reservation by Testnet source across classic and Soroban operations, explicit hash-bound approval and independent reconciliation. Preserve uncertain states and historical reservations. Never use another journal, automatic resubmission or a replacement identity. No live interoperability or recovery claim is made.
+
+## SR-006D
+
+The [isolated host probes](SOROBAN_HOST_INTEROPERABILITY.md) supply unmodified authorization and resource XDR through test-only fixtures. Their synthetic ledger and price schedule must never be used as a public fee quote. Keep the original approved binary and protocol checks.

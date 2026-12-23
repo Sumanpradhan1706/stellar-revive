@@ -5,6 +5,7 @@ import {
   Keypair,
   Networks,
   Operation,
+  StrKey,
   TransactionBuilder,
   nativeToScVal,
   xdr as x,
@@ -174,7 +175,105 @@ function scenario(
     transactionData: data(),
     results: [result],
   };
-  return { input, response, result, data, auth, child, code, instance };
+  const fn = create
+    ? op.body.value.hostFunction
+    : x.HostFunction.hostFunctionTypeUploadContractWasm(bytes);
+  return { input, response, result, data, auth, child, code, instance, fn };
+}
+
+export interface HostInput {
+  source: string;
+  network: string;
+  protocol: number;
+  mode: 'record' | 'enforce';
+  auth: string[];
+}
+
+interface HostResponse {
+  input: HostInput;
+  fn: string;
+  reply: { results: { auth: string[] }[]; transactionData: string };
+  codeData: string;
+  recordedData: string;
+  prepared?: string;
+}
+
+// Host calls have no transaction envelope. Bind the synthetic account/header,
+// the actual host arguments and the complete CLI request independently.
+function checkHostRequest(
+  params: unknown,
+  host: HostResponse,
+  bytes: typeof moduleBytes,
+  create: boolean,
+  protocol: number,
+  enforce: boolean,
+) {
+  const { fn, result } = scenario(create ? 'create' : 'upload', bytes);
+  expect([27, 30]).toContain(protocol);
+  expect(host.fn).toBe(encode(fn));
+  expect(host.input).toStrictEqual({
+    source: encode(fixture.xdrPublicKey()),
+    network: sha(Buffer.from(Networks.TESTNET)).toString('base64'),
+    protocol,
+    mode: enforce ? 'enforce' : 'record',
+    auth: enforce ? result.auth : [],
+  });
+  expect(host.reply.results.map((r) => r.auth)).toEqual([result.auth]);
+  if (!enforce) expect(host.recordedData).toBe(host.reply.transactionData);
+  // The enforcing estimate can differ. Only the original prepared data
+  // belongs in the request. Return the new estimate unchanged to policy.
+  let original: x.SorobanTransactionData | undefined;
+  if (enforce) {
+    if (!host.prepared) throw Error('Missing prepared transaction');
+    const envelope = x.TransactionEnvelope.fromXdr(host.prepared, 'base64');
+    if (
+      envelope.type !== 'envelopeTypeTx' ||
+      envelope.v1.tx.ext.type !== 'sorobanData'
+    )
+      throw Error('Invalid preparation');
+    original = envelope.v1.tx.ext.value;
+    expect(encode(original)).toBe(host.recordedData);
+  }
+  const transaction = encode(
+    x.TransactionEnvelope.envelopeTypeTx(
+      new x.TransactionV1Envelope({
+        signatures: [],
+        tx: new x.Transaction({
+          sourceAccount: x.MuxedAccount.keyTypeEd25519(
+            StrKey.decodeEd25519PublicKey(source),
+          ),
+          seqNum: BigInt(evidence.sequence) + 1n,
+          fee: Number(
+            BigInt(evidence.baseFeeStroops) + (original?.resourceFee ?? 0n),
+          ),
+          memo: x.Memo.memoNone(),
+          cond: x.Preconditions.precondTime(
+            new x.TimeBounds({ minTime: 1000n, maxTime: 1060n }),
+          ),
+          operations: [
+            new x.Operation({
+              sourceAccount: null,
+              body: x.OperationBody.invokeHostFunction(
+                new x.InvokeHostFunctionOp({
+                  hostFunction: fn,
+                  auth: host.input.auth.map((a) =>
+                    x.SorobanAuthorizationEntry.fromXdr(a, 'base64'),
+                  ),
+                }),
+              ),
+            }),
+          ],
+          ext: original
+            ? x.TransactionExt.sorobanData(original)
+            : x.TransactionExt.v0(),
+        }),
+      }),
+    ),
+  );
+  if (enforce) expect(host.prepared).toBe(transaction);
+  expect(params).toStrictEqual(
+    enforce ? { transaction, authMode: 'enforce' } : { transaction },
+  );
 }
 
 function mockRpc(
@@ -183,6 +282,7 @@ function mockRpc(
   time = 1000,
   protocol = 27,
   enforce = false,
+  host?: HostResponse,
 ) {
   const headerProtocol = change === 'header-conflict' ? 27 : protocol;
   const zero = new Uint8Array(32);
@@ -249,7 +349,7 @@ function mockRpc(
   });
   const account = new x.AccountEntry({
     accountId: fixture.xdrPublicKey(),
-    balance: 10000600n,
+    balance: host ? 100000000n : 10000600n,
     seqNum: 9007199254740993n,
     numSubEntries: 0,
     inflationDest: null,
@@ -257,7 +357,10 @@ function mockRpc(
     homeDomain: '',
     thresholds: Uint8Array.of(1, 1, 1, 1),
     signers: [],
-    ext: change === 'v0' ? x.AccountEntryExt.v0() : x.AccountEntryExt.v1(v1),
+    ext:
+      host || change === 'v0'
+        ? x.AccountEntryExt.v0()
+        : x.AccountEntryExt.v1(v1),
   });
   const active = ['active', 'wrong', 'ttl', 'occupied'].includes(change);
   const { response, code, instance } = scenario(
@@ -328,8 +431,10 @@ function mockRpc(
           entries.push({
             key: encode(code),
             lastModifiedLedgerSeq: 99,
-            liveUntilLedgerSeq: change === 'ttl' ? 100 : 101,
-            xdr: encode(x.LedgerEntryData.contractCode(data)),
+            liveUntilLedgerSeq: host ? 100099 : change === 'ttl' ? 100 : 101,
+            xdr: host
+              ? host.codeData
+              : encode(x.LedgerEntryData.contractCode(data)),
           });
           if (change === 'occupied') {
             const val = x.ScVal.scvContractInstance(
@@ -358,6 +463,11 @@ function mockRpc(
         }
         result = { latestLedger: 100, entries };
       } else if (method === 'simulateTransaction') {
+        if (host) {
+          expect(change).toBe(active ? 'active' : '');
+          expect(time).toBe(1000);
+          checkHostRequest(params, host, bytes, active, protocol, enforce);
+        }
         if (enforce) expect(params.authMode).toBe('enforce');
         else expect(Object.keys(params)).toEqual(['transaction']);
         expect(
@@ -368,7 +478,9 @@ function mockRpc(
         result =
           change === 'restore'
             ? { ...response, restorePreamble: {} }
-            : response;
+            : host
+              ? host.reply
+              : response;
       } else throw Error('Unexpected RPC');
       return Response.json({ jsonrpc: '2.0', id, result });
     }),
