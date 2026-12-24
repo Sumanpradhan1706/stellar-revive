@@ -155,7 +155,7 @@ const phases = {
   next: 'subsequent',
 };
 function probe(f, env, out, snapshot, stage, tx) {
-  env.at?.(phases[stage]);
+  env.at?.(phases[stage], stage);
   const params = request(stage, tx);
   const { wire, ...summary } = tx;
   const op = decode('TransactionEnvelope', wire).v1.tx.operations[0].body
@@ -173,7 +173,7 @@ function probe(f, env, out, snapshot, stage, tx) {
   out.rows.push(row);
   let result;
   try {
-    result = env.rpc('simulateTransaction', params);
+    result = env.rpc('simulateTransaction', params, stage);
   } catch (e) {
     throw e instanceof Failure ? e : new Failure('transport');
   }
@@ -208,6 +208,7 @@ export function series(f, env, out, snapshot) {
   function observe(stage, tx) {
     const r = probe(f, env, out, snapshot, stage, tx);
     out.rows.at(-1).decoded = validate(f, snapshot.ledger, r);
+    env.done?.();
     return r;
   }
   const implicit = observe('default', base),
@@ -273,6 +274,7 @@ function controls(f, env, out, snapshot, candidate) {
     const r = probe(f, env, out, snapshot, stage, tx),
       row = out.rows.at(-1);
     Object.assign(row, controlResult(f, stage, r, snapshot.ledger));
+    env.done?.();
   }
 }
 export async function experiment(f, env, out) {
@@ -281,13 +283,14 @@ export async function experiment(f, env, out) {
     const snapshot = await env.snapshot(after);
     excludeIdentity(JSON.stringify(snapshot), f);
     out.snapshots.push(snapshot);
-    env.at?.('source');
+    env.at?.('source', 'source-configuration');
     snapshot.entries = entries(
       f,
       snapshot.ledger,
       env.rpc('getLedgerEntries', { keys: f.keys }),
       env.at,
     );
+    env.done?.();
     env.witness?.snapshots.push(globalThis.structuredClone(snapshot));
     return snapshot;
   };
@@ -324,6 +327,7 @@ export async function experiment(f, env, out) {
   out.simulation = 'completed';
   stable(candidate, next);
   out.optionB = 'stable unsigned upload';
+  env.done?.();
 }
 
 export function initial(binding, f, controlled = false) {
@@ -485,6 +489,7 @@ export async function isolated(env, report, work) {
     await work();
   } catch (e) {
     failure = e;
+    env.capture?.(e);
   } finally {
     try {
       env.cleanup();

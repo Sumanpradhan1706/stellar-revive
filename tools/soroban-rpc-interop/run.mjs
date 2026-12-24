@@ -8,7 +8,7 @@ import {
 } from 'node:fs';
 import process from 'node:process';
 import { Buffer } from 'node:buffer';
-import { tracker, Failure } from './diagnostics.mjs';
+import { tracker, Failure, failureReport } from './diagnostics.mjs';
 import { fixture, hash, payment } from './policy.mjs';
 import { image, runtime } from './runtime.mjs';
 import { experiment, isolated, initial, readback } from './experiment.mjs';
@@ -80,9 +80,11 @@ try {
   const wasm = payment(
     readFileSync('contracts/target/wasm32v1-none/release/payment.wasm'),
   );
+  trace.done();
   trace.at('credentials');
   const f = fixture('SR4-' + randomBytes(32).toString('hex'), wasm);
   report = initial(binding, f);
+  trace.done();
   const env = runtime(name, protocol, f, undefined, trace, controller.signal);
   const witness = {
     snapshots: [],
@@ -100,18 +102,11 @@ try {
   trace.at('verification');
   if (controller.signal.aborted) throw new Failure('cancelled');
   readback(encode(report), ctx);
+  trace.done();
   save(report, ctx);
 } catch (e) {
   process.exitCode = 1;
-  const partial = {
-    schema: 'sr4-failure-v1',
-    binding,
-    failure: trace.describe(e),
-    cleanup: report?.cleanup ?? 'unverified',
-    completedResponses:
-      report?.rows.filter((row) => row.decoded || row.simulator).length ?? 0,
-    accepted: false,
-  };
+  const partial = failureReport(binding, trace, e, report);
   process.stdout.write(JSON.stringify(partial) + '\n');
   try {
     save(partial);

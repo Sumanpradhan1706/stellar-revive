@@ -1,4 +1,9 @@
-import { tracker, Failure } from './diagnostics.mjs';
+import {
+  tracker,
+  Failure,
+  failureReport,
+  failureSummary,
+} from './diagnostics.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
@@ -862,7 +867,7 @@ test('failure before first row, cleanup and bounded reason', async () => {
     (e) => {
       const detail = trace.describe(e);
       assert.equal(detail.stage, 'dependencies');
-      assert.equal(detail.reason, 'invalidEvidence');
+      assert.equal(detail.reason, 'unknownFailure');
       excludeIdentity(JSON.stringify(detail), f);
       return e.message === f.passphrase;
     },
@@ -888,7 +893,7 @@ for (const action of ['resume', 'suspension', 'interruption', 'identity'])
         return Buffer.from(JSON.stringify({ info: v.core }));
       if (input)
         return Buffer.from(
-          JSON.stringify({ id: 1, jsonrpc: '2.0', result: v.health }),
+          JSON.stringify({ id: 1, jsonrpc: '2.0', result: v.health }) + '\n200',
         );
       if (
         cmd.includes('kill -CONT') ||
@@ -963,4 +968,354 @@ test('no retry after malformed lag evidence', async () => {
   let attempts = 0;
   await assert.rejects(acquire(v, v, { read: () => (attempts++ ? v : bad) }));
   assert.equal(attempts, 1);
+});
+
+// Controlled fixtures only. No Docker, HTTP or live private network.
+const emptyStore = 'data stores are not initialized';
+const emptyDB = '[-32603] ' + emptyStore + ': DB is empty';
+const fault = (message, code = -32603) => ({ code, message });
+const controlledBinding = (protocol) => ({
+  protocol,
+  sha: 'a'.repeat(40),
+  nonce: 'b'.repeat(32),
+  run: '1',
+  attempt: '1',
+  repository: 'Sumanpradhan1706/stellar-revive',
+});
+function controlledRuntime({
+  protocol = 27,
+  stop = 1,
+  error = fault('opaque'),
+  status = 200,
+  cleanup = false,
+  transport,
+  mutate,
+} = {}) {
+  const v = sample(protocol, 100, Math.floor(Date.now() / 1000)),
+    trace = tracker(protocol),
+    calls = [];
+  mutate?.(v);
+  const env = runtime(
+    'sr4-1-1-' + protocol,
+    protocol,
+    f,
+    (args, input) => {
+      const cmd = args.at(-1);
+      if (args[0] === 'rm' && cleanup) throw Error(f.passphrase);
+      if (cmd.endsWith('/info'))
+        return Buffer.from(JSON.stringify({ info: v.core }));
+      if (input) {
+        const { id, method, params } = JSON.parse(input);
+        calls.push(method);
+        if (method !== 'simulateTransaction') assert.deepEqual(params, {});
+        if (transport) throw transport;
+        const result = {
+          getHealth: v.health,
+          getLatestLedger: v.latest,
+          getNetwork: v.network,
+          getVersionInfo: v.version,
+        }[method];
+        return Buffer.from(
+          JSON.stringify({
+            jsonrpc: '2.0',
+            id,
+            ...(id === stop ? { error } : { result }),
+          }) +
+            '\n' +
+            status,
+        );
+      }
+      if (cmd.includes('read -r p born')) return '1.2';
+      if (args.includes('sqlite3')) return v.latest.headerXdr;
+      return '';
+    },
+    trace,
+  );
+  async function fail(after = 0, work = () => env.snapshot(after)) {
+    const report = { rows: [] };
+    try {
+      await isolated({ ...env, start() {} }, report, work);
+    } catch (e) {
+      return failureReport(controlledBinding(protocol), trace, e, report);
+    }
+    assert.fail('expected controlled rejection');
+  }
+  return { env, trace, calls, fail };
+}
+for (const [stop, after, method, phase] of [
+  [1, 0, 'getHealth', 'initial-readiness'],
+  [1, 99, 'getHealth', 'post-resume-readiness'],
+  [2, 0, 'getHealth', 'frozen-health'],
+  [3, 0, 'getLatestLedger', 'frozen-latest'],
+  [4, 0, 'getNetwork', 'network-identity'],
+  [5, 0, 'getVersionInfo', 'version-identity'],
+])
+  test('controlled failure at ' + phase, async () => {
+    const { fail, calls } = controlledRuntime();
+    const r =
+      stop === 1 ? await fail(after) : await controlledRuntime({ stop }).fail();
+    const d = r.failure;
+    assert.equal(d.phase, phase);
+    assert.equal(d.method, method);
+    assert.equal(d.ordinal, stop);
+    assert.equal(d.reason, 'internalError');
+    assert.equal(d.rpcCode, -32603);
+    assert.equal(d.httpStatus, 200);
+    assert.equal(d.attempt, 1);
+    assert(d.remainingMs >= 0);
+    assert(d.milestones.validatorReady);
+    if (after) assert(d.milestones.resumed);
+    if (stop > 1)
+      assert(
+        d.milestones.suspended &&
+          d.milestones.frozenRead &&
+          d.milestones.captiveSynced &&
+          d.milestones.healthy,
+      );
+    if (stop === 3) {
+      assert(d.milestones.latestReached);
+      assert.equal(d.lastMethod, 'getHealth');
+    }
+    if (stop === 1) assert.deepEqual(calls, ['getHealth']);
+  });
+for (const [reason, error, i] of [
+  ['invalidParameters', fault('params', -32602)],
+  ['methodUnavailable', fault('method', -32601)],
+  ['unsupportedServerError', fault('busy', -32000)],
+  ['internalError', fault(emptyStore + ': unexpected')],
+  ['internalError', fault('unexpected ' + emptyDB)],
+  ['malformedError', { code: -32603, message: {} }],
+  ['malformedError', { code: '-32603', message: emptyDB }],
+  ['malformedError', { ...fault(emptyDB), extra: 1 }],
+  ['internalError', { ...fault(emptyDB), data: { nested: f.passphrase } }],
+  [
+    'staleLedger',
+    fault(
+      '[-32603] latency (31s) since last known ledger closed is too high (>30s)',
+    ),
+  ],
+]
+  .entries()
+  .map(([i, row]) => [...row, i])) {
+  test('controlled terminal ' + reason + ' ' + i, async () => {
+    const { fail, calls } = controlledRuntime({ error });
+    const r = await fail();
+    assert.equal(r.failure.reason, reason);
+    assert.equal(
+      r.failure.rpcCode,
+      Number.isInteger(error.code) ? error.code : undefined,
+    );
+    assert.equal(calls.length, 1);
+    assert.equal(r.failure.transients, 0);
+    excludeIdentity(JSON.stringify(r), f);
+  });
+}
+for (const protocol of [27, 30]) {
+  for (const [message, reason] of [
+    [emptyStore, 'startupUnavailable'],
+    ['[-32603] ' + emptyStore, 'startupUnavailable'],
+    [emptyDB, 'ingestionUnavailable'],
+    [emptyStore + ': DB is empty', 'ingestionUnavailable'],
+  ])
+    test('controlled P' + protocol + ' ' + message, () => {
+      assert.throws(
+        () =>
+          response(
+            Buffer.from(
+              JSON.stringify({ jsonrpc: '2.0', id: 1, error: fault(message) }),
+            ),
+            1,
+            'getHealth',
+            'initial-readiness',
+            protocol,
+          ),
+        { message: reason, rpcCode: -32603 },
+      );
+    });
+  test(
+    'controlled P' + protocol + ' empty store then synchronized',
+    async () => {
+      const { env, calls } = controlledRuntime({
+        protocol,
+        error: fault(emptyDB),
+      });
+      const result = await env.snapshot();
+      assert.equal(result.ledger, 100);
+      assert.deepEqual(calls, [
+        'getHealth',
+        'getHealth',
+        'getHealth',
+        'getLatestLedger',
+        'getNetwork',
+        'getVersionInfo',
+      ]);
+    },
+  );
+  test('controlled P' + protocol + ' historical failure projection', () => {
+    const historical = {
+      schema: 'sr4-failure-v1',
+      binding: controlledBinding(protocol),
+      failure: {
+        protocol,
+        stage: 'rpc',
+        reason: 'simulatorFailure',
+        elapsedMs: protocol === 27 ? 3137 : 8238,
+      },
+      accepted: false,
+      cleanup: 'complete',
+      completedResponses: 0,
+    };
+    assert.deepEqual(failureSummary(historical), {
+      protocol,
+      stage: 'rpc',
+      phase: null,
+      method: null,
+      rpcCode: null,
+      reason: 'simulatorFailure',
+      accepted: false,
+      cleanup: 'complete',
+    });
+    assert.throws(() => failureSummary({ ...historical, accepted: true }));
+  });
+}
+for (const [stop, after, message, reason] of [
+  [1, 99, emptyDB, 'ingestionUnavailable'],
+  [2, 0, emptyDB, 'ingestionUnavailable'],
+  [3, 0, emptyDB, 'internalError'],
+  [3, 0, 'could not get latest ledger sequence', 'ledgerUnavailable'],
+])
+  test('no retry ' + stop + ' ' + after + ' ' + reason, async () => {
+    const { fail, calls } = controlledRuntime({ stop, error: fault(message) });
+    assert.equal((await fail(after)).failure.reason, reason);
+    assert.equal(calls.length, stop);
+  });
+for (const [body, reason] of [
+  ['{"jsonrpc":"2.0","id":1,"error":{},"result":{}}', 'invalidEnvelope'],
+  ['{"jsonrpc":"2.0","id":2,"result":{}}', 'idMismatch'],
+  ['{"jsonrpc":"2.0","id":1,"id":1,"result":{}}', 'invalidEnvelope'],
+  ['{', 'invalidEnvelope'],
+])
+  test('controlled envelope ' + body, () =>
+    assert.throws(() => response(Buffer.from(body), 1), { message: reason }),
+  );
+test('controlled wrong phase or method', () => {
+  const trace = tracker(27);
+  assert.throws(() => trace.begin('getLatestLedger', 1, 'initial-readiness'));
+  assert.throws(() => trace.begin('other', 1, 'initial-readiness'));
+});
+test('controlled simulator method cannot retry health outage', async () => {
+  const { fail, env, calls } = controlledRuntime({ error: fault(emptyDB) });
+  const r = await fail(0, () => {
+    env.at('candidate', 'candidate');
+    env.rpc('simulateTransaction', {}, 'candidate');
+  });
+  assert.equal(r.failure.reason, 'internalError');
+  assert.deepEqual(calls, ['simulateTransaction']);
+});
+test('controlled HTTP before JSON', async () => {
+  const r = await controlledRuntime({
+    status: 503,
+    error: fault(emptyDB),
+  }).fail();
+  assert.equal(r.failure.httpStatus, 503);
+  assert.equal(r.failure.reason, 'httpFailure');
+  assert.equal(r.failure.rpcCode, undefined);
+});
+for (const [transport, reason] of [
+  [new Failure('timeout'), 'timeout'],
+  [Error(f.passphrase), 'transport'],
+])
+  test('controlled ' + reason, async () => {
+    const r = await controlledRuntime({ transport }).fail();
+    assert.equal(r.failure.reason, reason);
+    excludeIdentity(JSON.stringify(r), f);
+  });
+test('controlled primary and cleanup failure survive serialization', async () => {
+  const r = await controlledRuntime({
+    cleanup: true,
+    error: fault(f.passphrase),
+  }).fail();
+  const bytes = JSON.stringify(r);
+  excludeIdentity(bytes, f);
+  assert.equal(r.schema, 'sr4-failure-v2');
+  assert.equal(r.completedResponses, 0);
+  assert.equal(r.cleanup, 'failed');
+  assert.equal(r.failure.reason, 'internalError');
+  assert.equal(failureSummary(JSON.parse(bytes)).method, 'getHealth');
+  assert.equal(r.accepted, false);
+});
+test('controlled shared deadline and repeated transient exhaustion', async () => {
+  let ticks = 0;
+  const trace = tracker(27, () => ticks);
+  await assert.rejects(
+    until(
+      (n) => {
+        trace.at('rpc', 'initial-readiness');
+        trace.begin('getHealth', n, 'initial-readiness');
+        trace.transient(new Failure('ingestionUnavailable', undefined, -32603));
+        ticks += 100;
+        return false;
+      },
+      1000,
+      new Failure('readinessExhausted'),
+      undefined,
+      {
+        trace,
+        now: () => ticks,
+        sleep: async (ms) => {
+          ticks += ms;
+        },
+      },
+    ),
+    (e) => {
+      const d = trace.describe(e);
+      assert.equal(d.transients, 3);
+      assert.equal(d.rpcCode, -32603);
+      assert.equal(d.attempt, 3);
+      assert.equal(d.remainingMs, 0);
+      return d.reason === 'readinessExhausted';
+    },
+  );
+});
+test('controlled cancellation during readiness', async () => {
+  const controller = new globalThis.AbortController();
+  await assert.rejects(
+    until(
+      () => {
+        controller.abort();
+        return true;
+      },
+      500,
+      'timeout',
+      controller.signal,
+    ),
+    /cancelled/,
+  );
+});
+test('controlled history truncation and milestones', () => {
+  const trace = tracker(27);
+  trace.mark('validatorReady', 10);
+  for (let n = 1; n <= 515; n++) {
+    trace.poll(n, 100000);
+    trace.at('rpc', 'initial-readiness');
+    trace.begin('getHealth', n, 'initial-readiness');
+    trace.http(200);
+    trace.transient(new Failure('startupUnavailable', undefined, -32603));
+  }
+  const r = failureReport(
+    controlledBinding(27),
+    trace,
+    new Failure('readinessExhausted'),
+  );
+  assert(r.failure.history.length <= 24 && r.failure.history.length > 1);
+  assert(Buffer.byteLength(JSON.stringify(r.failure.history)) <= 6144);
+  assert(Buffer.byteLength(JSON.stringify(r)) <= 8192);
+  assert.equal(r.failure.transients, 515);
+  assert(r.failure.milestones.validatorReady);
+  assert.equal(r.failure.history.at(-1).ordinal, 515);
+});
+test('controlled resume regression fails before polling', async () => {
+  const { fail, calls } = controlledRuntime();
+  assert.equal((await fail(101)).failure.reason, 'ledgerRegression');
+  assert.equal(calls.length, 0);
 });

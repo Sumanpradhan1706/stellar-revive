@@ -1,6 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { spawnSync } from 'node:child_process';
-import { Failure, tracker } from './diagnostics.mjs';
+import { clock, Failure, tracker } from './diagnostics.mjs';
 import { mkdtempSync, readFileSync } from 'node:fs';
 
 import { URL } from 'node:url';
@@ -67,20 +67,20 @@ export function parse(bytes, maximum = limit) {
   });
 }
 let client;
-export function docker(args, input) {
+export function docker(args, input, timeout = 12000) {
   client ??= mkdtempSync('/tmp/sr4-docker-');
   const r = spawnSync('docker', args, {
     env: { PATH: '/usr/bin:/bin', HOME: client, DOCKER_CONFIG: client },
     input,
-    timeout: 12000,
-    maxBuffer: limit,
+    timeout,
+    maxBuffer: limit + 4,
     killSignal: 'SIGKILL',
   });
   if (r.error || r.status !== 0)
     throw new Failure(
-      r.error?.code === 'ETIMEDOUT'
+      r.error?.code === 'ETIMEDOUT' || r.status === 28
         ? 'timeout'
-        : r.status === 7
+        : r.status === 7 && args[3] === 'curl'
           ? 'unavailable'
           : 'exit',
       r.status,
@@ -146,38 +146,116 @@ export function endpoint(method) {
   );
   return 'http://127.0.0.1:8003/';
 }
-export function response(bytes, id) {
-  const msg = parse(bytes);
-  assert.equal(msg.jsonrpc, '2.0');
-  assert.equal(msg.id, id);
-  if ('error' in msg) {
-    assert.deepEqual(Object.keys(msg).sort(), ['error', 'id', 'jsonrpc']);
-    assert(
-      Number.isInteger(msg.error.code) && typeof msg.error.message === 'string',
-    );
-    if (msg.error.code === -32602) throw new Failure('rpcValidation');
+// Both reviewed health handlers return jrpc2.Error by value. Bridges can
+// therefore serialize Error() including the numeric prefix. Match whole forms.
+function serverFailure(error, method, phase, protocol) {
+  if (
+    !error ||
+    typeof error !== 'object' ||
+    Array.isArray(error) ||
+    !Number.isInteger(error.code) ||
+    error.code < -2147483648 ||
+    error.code > 2147483647
+  )
+    throw new Failure('malformedError');
+  const { code, message } = error;
+  const fail = (reason) => {
+    throw new Failure(reason, undefined, code);
+  };
+  if (
+    typeof message !== 'string' ||
+    !message.length ||
+    Object.keys(error).some((k) => !['message', 'code', 'data'].includes(k))
+  )
+    fail('malformedError');
+  if (code === -32602) fail('invalidParameters');
+  if (code === -32601) fail('methodUnavailable');
+  if (code !== -32603) fail('unsupportedServerError');
+  if ([27, 30].includes(protocol) && !('data' in error)) {
     if (
-      msg.error.code === -32603 &&
-      /^data stores are not initialized(?:$|: )/.test(msg.error.message)
+      method === 'getHealth' &&
+      ['initial-readiness', 'post-resume-readiness', 'frozen-health'].includes(
+        phase,
+      )
+    ) {
+      const prefix = '[-32603] ';
+      const text = message.startsWith(prefix)
+        ? message.slice(prefix.length)
+        : message;
+      if (text === 'data stores are not initialized')
+        fail('startupUnavailable');
+      if (text === 'data stores are not initialized: DB is empty')
+        fail('ingestionUnavailable');
+      if (
+        /^latency \((?:\d+h)?(?:\d+m)?\d+s\) since last known ledger closed is too high \(>30s\)$/.test(
+          text,
+        )
+      )
+        fail('staleLedger');
+    }
+    if (
+      method === 'getLatestLedger' &&
+      phase === 'frozen-latest' &&
+      [
+        'could not get latest ledger sequence',
+        'could not get latest ledger',
+      ].includes(message)
     )
-      throw new Failure('unavailable');
-    throw new Failure('simulatorFailure');
+      fail('ledgerUnavailable');
   }
-  assert.deepEqual(Object.keys(msg).sort(), ['id', 'jsonrpc', 'result']);
+  fail('internalError');
+}
+export function response(bytes, id, method, phase, protocol) {
+  let msg;
+  try {
+    msg = parse(bytes);
+  } catch {
+    throw new Failure('invalidEnvelope');
+  }
+  if (
+    !msg ||
+    typeof msg !== 'object' ||
+    msg.jsonrpc !== '2.0' ||
+    !Object.hasOwn(msg, 'id') ||
+    Object.keys(msg).length !== 3 ||
+    'error' in msg === 'result' in msg
+  )
+    throw new Failure('invalidEnvelope');
+  if (msg.id !== id) throw new Failure('idMismatch');
+  if ('error' in msg) serverFailure(msg.error, method, phase, protocol);
   return msg.result;
 }
-export async function until(tryOnce, ms, reason, signal) {
-  const deadline = Date.now() + ms;
-  while (Date.now() < deadline) {
+export async function until(
+  tryOnce,
+  ms,
+  reason,
+  signal,
+  { now = clock, sleep = delay, end = now() + ms, trace } = {},
+) {
+  const max = Math.min(515, Math.ceil(ms / 350));
+  for (let attempt = 1; attempt <= max && now() < end; attempt++) {
     if (signal?.aborted) throw new Failure('cancelled');
-    const result = tryOnce();
-    if (Date.now() >= deadline) break;
+    trace?.poll(attempt, end);
+    const result = tryOnce(attempt);
+    if (signal?.aborted) throw new Failure('cancelled');
+    if (now() >= end) break;
     if (result) return result;
-    await delay(350, undefined, { signal }).catch(() => {
-      throw new Failure('cancelled');
-    });
+    trace?.waiting();
+    if (attempt < max)
+      await sleep(Math.min(350, end - now()), undefined, { signal }).catch(
+        () => {
+          throw new Failure('cancelled');
+        },
+      );
   }
   throw reason instanceof Error ? reason : Error(reason);
+}
+function coreVersion(v, pin) {
+  assert(
+    typeof v === 'string' &&
+      /^v?\d+\.\d+\.\d+(?:[-+ ][a-zA-Z0-9.+-]{1,65})?$/.test(v) &&
+      v.replace(/^v/, '').split(/[-+ ]/)[0] === pin.core,
+  );
 }
 export function identity(
   f,
@@ -203,11 +281,7 @@ export function identity(
   );
   assert.equal(version.version.replace(/^v/, ''), pin.rpc);
   assert.equal(version.commitHash, pin.commit);
-  for (const v of [core.build, version.captiveCoreVersion])
-    assert(
-      /^v?\d+\.\d+\.\d+(?:[-+ ][a-zA-Z0-9.+-]{1,65})?$/.test(v) &&
-        v.replace(/^v/, '').split(/[-+ ]/)[0] === pin.core,
-    );
+  for (const v of [core.build, version.captiveCoreVersion]) coreVersion(v, pin);
   assert.equal(core.state, 'Synced!');
   assert.equal(health.status, 'healthy');
   const header = decode('LedgerHeader', latest.headerXdr);
@@ -320,7 +394,10 @@ export function runtime(
   assert(/^sr4-\d+-\d+-(27|30)$/.test(name));
   const exec = (args, input) => {
     if (signal?.aborted) throw new Failure('cancelled');
-    return run(['exec', '-i', name, ...args], input);
+    const remaining =
+      deadline === null ? 12000 : Math.min(12000, deadline - clock());
+    if (remaining <= 0) throw new Failure('timeout');
+    return run(['exec', '-i', name, ...args], input, remaining);
   };
   const shell = (s, input) => exec(['bash', '-ec', s], input);
   const curl = [
@@ -330,35 +407,65 @@ export function runtime(
     '*',
     '--proto',
     '=http',
-    '-fsS',
+    '-sS',
     '--max-time',
     '5',
     '--max-filesize',
     String(limit),
   ];
   const commitments = [];
-  let serial = 0;
-  function rpc(method, params = {}) {
-    const id = ++serial,
-      body = JSON.stringify({ jsonrpc: '2.0', id, method, params });
-    const bytes = exec(
-      [
-        ...curl,
-        '-H',
-        'Content-Type: application/json',
-        '--data-binary',
-        '@-',
-        endpoint(method),
-      ],
-      body,
-    );
-    let result;
+  let serial = 0,
+    deadline = null;
+  const phases = {
+    getLedgerEntries: 'source-configuration',
+    getNetwork: 'network-identity',
+    getVersionInfo: 'version-identity',
+    getLatestLedger: 'frozen-latest',
+  };
+  function rpc(method, params = {}, phase = phases[method]) {
+    const url = endpoint(method);
+    const id = ++serial;
+    trace.begin(method, id, phase);
+    const body = JSON.stringify({ jsonrpc: '2.0', id, method, params });
+    let raw;
     try {
-      result = response(bytes, id);
+      raw = exec(
+        [
+          ...curl,
+          '--write-out',
+          '\\n%{http_code}',
+          '-H',
+          'Content-Type: application/json',
+          '--data-binary',
+          '@-',
+          url,
+        ],
+        body,
+      );
     } catch (e) {
-      throw e instanceof Failure ? e : new Failure('malformed');
+      if (
+        e instanceof Failure &&
+        ['timeout', 'cancelled', 'unavailable'].includes(e.message)
+      )
+        throw e;
+      throw new Failure(
+        'transport',
+        e instanceof Failure ? e.exitCode : undefined,
+      );
     }
+    const suffix = raw.subarray(-4).toString('latin1');
+    if (!/^\n[1-5][0-9]{2}$/.test(suffix)) throw new Failure('transport');
+    const status = Number(suffix.slice(1));
+    trace.http(status);
+    if (status !== 200) throw new Failure('httpFailure');
+    const bytes = raw.subarray(0, -4);
+    const result = response(bytes, id, method, phase, protocol);
     if (method === 'simulateTransaction') commitments.push(hash(bytes));
+    if (
+      method !== 'simulateTransaction' ||
+      (result && typeof result === 'object' && !('error' in result))
+    )
+      trace.response();
     return result;
   }
   function checkServices() {
@@ -393,17 +500,22 @@ export function runtime(
       ref,
       '540',
     ]);
+    trace.done();
     at('image');
     const c = JSON.parse(run(['inspect', name]))[0];
     assert.equal(c.Image, 'sha256:' + pin.config);
+    trace.done();
     at('isolation');
     isolation(c, pin);
+    trace.done();
     at('environment');
     environment(c.Config.Env, pin);
     assert.deepEqual(c.Config.Entrypoint, ['/bin/sleep']);
     assert.deepEqual(c.Config.Cmd, ['540']);
+    trace.done();
     at('isolation');
     checkServices();
+    trace.done();
     at('binaries');
     binaries(
       String(
@@ -415,12 +527,14 @@ export function runtime(
       'umask 077; cat > /tmp/bootstrap.sh',
       readFileSync(new URL('./bootstrap.sh', import.meta.url)),
     );
+    trace.done();
     at('credentials');
     initialize(shell, run, name, f, protocol);
+    trace.done();
     return infrastructure(pin);
   }
   const info = (port) =>
-    parse(exec([...curl, 'http://127.0.0.1:' + port + '/info'])).info;
+    parse(exec([...curl, '--fail', 'http://127.0.0.1:' + port + '/info'])).info;
   let pid;
   function processState(action) {
     const cmd = `set -eu
@@ -438,7 +552,9 @@ exit 1`;
     let token;
     try {
       token = String(shell(cmd)).trim();
-    } catch {
+    } catch (e) {
+      if (e instanceof Failure && ['timeout', 'cancelled'].includes(e.message))
+        throw e;
       throw new Failure(action === 'resume' ? 'resume' : 'suspension');
     }
     assert(/^\d+\.\d+$/.test(token));
@@ -461,7 +577,18 @@ exit 1`;
     processState('check');
     return header;
   }
+  const observed = new Map();
+  function advance(key, n, id) {
+    assert(Number.isSafeInteger(n) && n > 0 && n <= 4294967295);
+    const old = observed.get(key);
+    if (old && n < old.n) throw new Failure('ledgerRegression');
+    if (old && n === old.n && id !== old.id)
+      throw new Failure('boundaryMismatch');
+    observed.set(key, { n, id });
+  }
   function ready(after) {
+    const phase = after ? 'post-resume-readiness' : 'initial-readiness';
+    at('validator', phase);
     const failure = String(
       shell('if test -f /tmp/failure; then cat /tmp/failure; fi'),
     );
@@ -469,17 +596,23 @@ exit 1`;
       at(failure);
       throw new Failure('exit');
     }
+    let connecting = 'validator';
     try {
-      at('validator');
+      at('validator', 'pre-suspension-validator');
       const c = info(11626);
       assert(c.network === f.passphrase);
+      coreVersion(c.build, pin);
+      if (c.ledger.num < after) throw new Failure('ledgerRegression');
+      connecting = null;
       assert(
         Number.isSafeInteger(c.ledger.num) &&
           Number.isInteger(c.ledger.version),
       );
+      assert.match(c.ledger.hash, /^[a-f0-9]{64}$/);
+      assert(Number.isSafeInteger(c.ledger.closeTime));
+      advance('validator', c.ledger.num, c.ledger.hash);
       at('upgrade');
-      if (!after && c.ledger.version === 0) return false;
-      assert.equal(c.ledger.version, protocol);
+
       assert(
         [
           'Synced!',
@@ -489,23 +622,49 @@ exit 1`;
           'Booting',
         ].includes(c.state),
       );
+      if (!after && c.ledger.version === 0 && !observed.has('upgraded'))
+        return false;
+      assert.equal(c.ledger.version, protocol);
+      observed.set('upgraded', true);
       if (c.state !== 'Synced!' || c.ledger.num <= after) return false;
-      at('rpc');
-      const h = rpc('getHealth');
-      at('history');
+      trace.mark('validatorReady', c.ledger.num);
+      trace.done();
+      at('rpc', phase);
+      connecting = 'health';
+      const h = rpc('getHealth', {}, phase);
+      connecting = null;
+      if (h.latestLedger < after) throw new Failure('ledgerRegression');
+      if (h.latestLedger === c.ledger.num)
+        assert.equal(h.latestLedgerCloseTime, String(c.ledger.closeTime));
+
       assert(
         h.status === 'healthy' &&
           Number.isInteger(h.latestLedger) &&
           h.latestLedger > 0 &&
+          typeof h.latestLedgerCloseTime === 'string' &&
           /^[1-9]\d{0,10}$/.test(h.latestLedgerCloseTime),
       );
+      advance('health', h.latestLedger, h.latestLedgerCloseTime);
+      trace.mark('healthy', h.latestLedger);
+      trace.done();
+      at('history');
       if (
         h.latestLedger <= after ||
         Math.abs(c.ledger.num - h.latestLedger) > 1
       )
         return false;
-      at('captive');
+      at('captive', 'captive-sync');
+      connecting = 'captive';
       const captive = info(11826);
+      connecting = null;
+      if (captive.ledger.num < after) throw new Failure('ledgerRegression');
+      assert(Number.isSafeInteger(captive.ledger.closeTime));
+      if (c.ledger.num === captive.ledger.num) {
+        assert.equal(c.ledger.hash, captive.ledger.hash);
+        assert.equal(c.ledger.closeTime, captive.ledger.closeTime);
+      }
+      if (h.latestLedger === captive.ledger.num)
+        assert.equal(h.latestLedgerCloseTime, String(captive.ledger.closeTime));
       assert(captive.network === f.passphrase && captive.build === c.build);
       assert(
         Number.isSafeInteger(captive.ledger.num) &&
@@ -520,56 +679,162 @@ exit 1`;
           'Booting',
         ].includes(captive.state),
       );
-      if (captive.ledger.version !== 0 || after)
+      assert.match(captive.ledger.hash, /^[a-f0-9]{64}$/);
+      advance('captive', captive.ledger.num, captive.ledger.hash);
+      if (
+        captive.ledger.version !== 0 ||
+        after ||
+        observed.has('captiveUpgraded')
+      )
         assert.equal(captive.ledger.version, protocol);
+      if (captive.ledger.version === protocol)
+        observed.set('captiveUpgraded', true);
       if (captive.state !== 'Synced!' || captive.ledger.num <= after)
         return false;
       assert.equal(captive.ledger.version, protocol);
+      trace.done();
       return c;
     } catch (e) {
-      if (!after && e instanceof Failure && e.message === 'unavailable')
+      if (
+        !after &&
+        e instanceof Failure &&
+        ((connecting &&
+          e.message === 'unavailable' &&
+          e.exitCode === 7 &&
+          !observed.has(connecting)) ||
+          (connecting === 'health' &&
+            ['startupUnavailable', 'ingestionUnavailable'].includes(
+              e.message,
+            ) &&
+            !observed.has('health')))
+      ) {
+        trace.transient(e);
         return false;
+      }
       throw e;
     }
   }
   async function snapshot(after = 0) {
-    at('synchronization');
-    if (after) processState('resume');
+    const ms = after ? 25000 : 180000;
+    deadline = clock() + ms;
+    at(
+      'synchronization',
+      after ? 'post-resume-readiness' : 'initial-readiness',
+    );
+    if (after) {
+      processState('resume');
+      trace.mark('resumed');
+    }
     const before = await until(
       () => ready(after),
-      after ? 25000 : 180000,
-      new Failure('timeout'),
+      ms,
+      new Failure('readinessExhausted'),
       signal,
+      { trace, end: deadline },
     );
-    at('synchronization');
+    deadline = clock() + 14000;
+    trace.poll(1, deadline);
+    at('synchronization', 'frozen-validator');
     const token = processState('running');
     processState('stop');
+    trace.mark('suspended');
+    trace.done();
     checkServices();
     shell(
       'test "$(grep -hcx stellar-core /proc/[0-9]*/comm | grep -cx 1)" = 2; test "$(grep -hcx stellar-rpc /proc/[0-9]*/comm | grep -cx 1)" = 1',
     );
-    return coordinate(
+    const result = await coordinate(
       f,
       protocol,
       before,
       token,
-      frozen,
       () => {
-        at('captive');
+        at('synchronization', 'frozen-validator');
+        return frozen();
+      },
+      (target, header) => {
+        at('captive', 'captive-sync');
         const core = info(11826);
-        at('rpc');
-        const health = rpc('getHealth'),
-          latest = rpc('getLatestLedger');
-        at('network');
-        const network = rpc('getNetwork'),
-          version = rpc('getVersionInfo');
-        at('synchronization');
+        assert(
+          core.network === f.passphrase &&
+            core.build === before.build &&
+            core.ledger.version === protocol &&
+            core.state === 'Synced!',
+        );
+        advance('captive', core.ledger.num, core.ledger.hash);
+        assert(core.ledger.num <= target.ledger);
+        if (core.ledger.num === target.ledger) {
+          assert.equal(core.ledger.hash, target.id);
+          assert.equal(
+            String(core.ledger.closeTime),
+            String(decode('LedgerHeader', header).scpValue.closeTime),
+          );
+          trace.mark('captiveSynced', target.ledger);
+          trace.done();
+        }
+        at('rpc', 'frozen-health');
+        const health = rpc('getHealth', {}, 'frozen-health');
+        assert(
+          health.latestLedger <= target.ledger &&
+            typeof health.latestLedgerCloseTime === 'string' &&
+            health.status === 'healthy' &&
+            /^[1-9]\d{0,10}$/.test(health.latestLedgerCloseTime),
+        );
+        advance('health', health.latestLedger, health.latestLedgerCloseTime);
+        trace.mark('healthy', health.latestLedger);
+        trace.done();
+        at('rpc', 'frozen-latest');
+        const latest = rpc('getLatestLedger');
+        assert.equal(latest.protocolVersion, protocol);
+        const decoded = decode('LedgerHeader', latest.headerXdr);
+        assert.equal(hash(decoded.toXdr()), latest.id);
+        assert.equal(decoded.ledgerSeq, latest.sequence);
+        assert.equal(decoded.ledgerVersion, protocol);
+        assert.equal(String(decoded.scpValue.closeTime), latest.closeTime);
+        assert(latest.sequence <= target.ledger);
+        if (latest.sequence === target.ledger)
+          assert.equal(latest.headerXdr, header);
+        if (core.ledger.num === latest.sequence)
+          assert.equal(core.ledger.hash, latest.id);
+        if (health.latestLedger === latest.sequence)
+          assert.equal(health.latestLedgerCloseTime, latest.closeTime);
+        advance('latest', latest.sequence, latest.id);
+        trace.done();
+        at('network', 'network-identity');
+        const network = rpc('getNetwork');
+        assert(
+          network.passphrase === f.passphrase &&
+            network.protocolVersion === protocol &&
+            !network.friendbotUrl,
+        );
+        trace.done();
+        at('network', 'version-identity');
+        const version = rpc('getVersionInfo');
+        assert(
+          version.protocolVersion === protocol &&
+            version.commitHash === pin.commit &&
+            [pin.rpc, 'v' + pin.rpc].includes(version.version),
+        );
+        coreVersion(version.captiveCoreVersion, pin);
+        trace.done();
+        at('synchronization', 'frozen-validator');
         return { core, health, latest, network, version };
       },
       signal,
+      14000,
+      undefined,
+      { trace, end: deadline },
     );
+    if (clock() >= deadline) throw new Failure('timeout');
+    deadline = null;
+    trace.mark('boundaryVerified', result.ledger);
+    trace.done();
+    trace.finish();
+    return result;
   }
   return {
+    capture: trace.capture,
+    done: trace.done,
     start,
     snapshot,
     rpc,
@@ -631,13 +896,15 @@ export async function coordinate(
   signal,
   ms = 14000,
   clock = () => Math.floor(Date.now() / 1000),
+  polling = {},
 ) {
   assert(before.network === f.passphrase && before.state === 'Synced!');
   const header = frozen(),
     validator = boundary(protocol, before.ledger, token, header);
+  polling.trace?.mark('frozenRead', validator.ledger);
   const current = await until(
     () => {
-      const v = read(),
+      const v = read(validator, header),
         { core, health, latest, network, version } = v;
       assert(
         core.network === f.passphrase &&
@@ -696,12 +963,14 @@ export async function coordinate(
           health.latestLedgerCloseTime,
           String(decode('LedgerHeader', header).scpValue.closeTime),
         );
+
       if (positions.some((n) => n < validator.ledger)) return false;
       return v;
     },
     ms,
     new Failure('timeout'),
     signal,
+    polling,
   );
   assert.equal(frozen(), header);
   const checkedAt = clock(),

@@ -457,8 +457,12 @@ Use the [R2 replay instructions](SOROBAN_HOST_INTEROPERABILITY.md#sr-006d-r3) fo
 
 ## SR-006D-R4A/B
 
-Run the separate controlled checks with `node --test tools/soroban-rpc-interop/checks.mjs`. See [private RPC verification](SOROBAN_RPC_INTEROPERABILITY.md) for prerequisites and evidence limits. No R4 Linux results have been collected.
+Run the separate controlled checks with `node --test tools/soroban-rpc-interop/checks.mjs`. See [private RPC verification](SOROBAN_RPC_INTEROPERABILITY.md) for prerequisites and evidence limits. R1 Linux jobs failed before any completed simulation. R2 remains local.
 
 ### R4A/B-R1 review
 
 Run formatting separately before tests. Repeat the controlled command above, check every harness module with `node --check` and parse the workflow and bootstrap shell without executing them. Review both serialized fixtures, mutation rejections and cleanup failures. Follow the [R1 evidence procedure](SOROBAN_RPC_INTEROPERABILITY.md#r1-evidence-and-failure-handling) for the difference between retained checks and confidential checks. No hosted execution is authorized by this review.
+
+### R4A/B-R2 diagnostics
+
+Use the same controlled command. Verify both protocol fixtures, exact startup forms, terminal errors, no simulation retry, shared deadlines, ledger conflicts, cancellation, bounded history and independent cleanup. Compare both archived R1 records through the read-only failure summary. See [R2 acquisition diagnostics](SOROBAN_RPC_INTEROPERABILITY.md#r2-acquisition-diagnostics). Only a separately approved hosted run can establish actual wire behavior.
