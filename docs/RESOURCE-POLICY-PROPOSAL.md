@@ -1,6 +1,6 @@
 # SR-006D-R2 resource policy proposal
 
-**Only the isolated Option B prototype is approved.** Keep exact equality and both deployment blocks in force. No proposed rule here authorizes dispatch, rewrites a prepared transaction or releases a reservation.
+**Historical proposal.** [R5](DEPLOYMENT_PREPARATION.md#sr-006d-r5) adopts bounded enforcement for unsigned preparation. Keep exact equality and both deployment blocks in force. No proposed rule here authorizes dispatch, rewrites a prepared transaction or releases a reservation.
 
 ## Evidence and limits
 

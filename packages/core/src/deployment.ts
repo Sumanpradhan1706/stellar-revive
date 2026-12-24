@@ -117,24 +117,40 @@ export const deploymentAnchor = z.strictObject({
   previousHash: hex,
   accountHash: hex,
 });
-export const deploymentRecord = z.strictObject({
-  version: z.literal('sr006-prepared-2'),
-  operation: z.enum(['upload', 'create']),
-  intent: settings.required(),
-  source: evidenceSchema,
-  minTime: z.number().int().positive(),
-  maxTime: z.number().int().positive(),
-  observation: z.strictObject({
-    protocol: z.number().int().transform(deploymentProtocol),
-    ledger: z.number().int().positive(),
-    code: z.enum(['active', 'missing']),
-    instance: z.literal('missing'),
-    anchor: deploymentAnchor.optional(),
-  }),
-  transactionData: z.string(),
-  unsignedXdr: z.string(),
-  hash: hex,
-});
+export const deploymentRecord = z
+  .strictObject({
+    version: z.enum(['sr006-prepared-2', 'sr006-prepared-3']),
+    operation: z.enum(['upload', 'create']),
+    intent: settings.required(),
+    source: evidenceSchema,
+    minTime: z.number().int().positive(),
+    maxTime: z.number().int().positive(),
+    observation: z.strictObject({
+      protocol: z.number().int().transform(deploymentProtocol),
+      ledger: z.number().int().positive(),
+      code: z.enum(['active', 'missing']),
+      instance: z.literal('missing'),
+      anchor: deploymentAnchor.optional(),
+    }),
+    transactionData: z.string(),
+    unsignedXdr: z.string(),
+    hash: hex,
+    preparation: z
+      .strictObject({
+        algorithm: z.literal('record-enforce-freeze-1'),
+        draftHash: hex,
+        recordingData: z.string().min(1),
+        candidateHash: hex,
+        effects: hex,
+        verification: hex,
+      })
+      .optional(),
+  })
+  .refine((p) =>
+    p.version === 'sr006-prepared-3'
+      ? !!p.preparation && !!p.observation.anchor
+      : p.preparation === undefined,
+  );
 export type PreparedDeployment = z.infer<typeof deploymentRecord>;
 
 // Preserve the sr006-prepared-2 CLI field order to bind a reconstructed
@@ -151,6 +167,7 @@ export function deploymentText(p: PreparedDeployment) {
     transactionData,
     unsignedXdr,
     hash,
+    preparation,
   } = deploymentRecord.parse(p);
   return (
     JSON.stringify({
@@ -164,6 +181,7 @@ export function deploymentText(p: PreparedDeployment) {
       transactionData,
       unsignedXdr,
       hash,
+      preparation,
     }) + '\n'
   );
 }

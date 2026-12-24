@@ -124,3 +124,9 @@ Approve [Option B](RESOURCE-POLICY-PROPOSAL.md#sr-006d-r3) for isolated validati
 ## SR-006D-R4A/B
 
 Keep [private RPC simulation](SOROBAN_RPC_INTEROPERABILITY.md) in an independent workflow and test-only directory. Select protocol-specific image digests, verify Core and RPC binaries and start only isolated services with a synthetic genesis source. Never invoke the transaction-based settings upgrade. Require unchanged client ceilings, explicit enforcement, independent unsigned reconstruction and current-run evidence. Block positive creation pending an authorized active-code fixture. Production gates, reservation behavior and schemas remain unchanged. [R4C](RPC_APPLICATION_PROPOSAL.md) requires separate authorization.
+
+## SR-006D-R5 enforcement-based unsigned preparation
+
+Adopt the bounded resource selection rule from R3 for [new preparations](DEPLOYMENT_PREPARATION.md#sr-006d-r5). Native recording underestimated instructions for both operations on both protocols. Private RPC upload estimates also changed price. Discovery supplies the exact authorization tree. The first enforcement supplies final limits. A second enforcement on the independently reconstructed body must agree exactly. Preserve all semantic checks and reject drift at signed preview. Store a distinct version so historical bytes retain their original meaning. The prototype stays test-only.
+
+This decision covers local preparation and verification. Both production dispatch blocks remain mandatory. R4C-2 genuine private application remains deferred. No admission, accounting or deployment conclusion follows.

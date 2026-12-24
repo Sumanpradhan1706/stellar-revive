@@ -284,6 +284,8 @@ function mockRpc(
   protocol = 27,
   enforce = false,
   host?: HostResponse,
+  passes?: [HostResponse, HostResponse],
+  balance?: bigint,
 ) {
   const headerProtocol = change === 'header-conflict' ? 27 : protocol;
   const zero = new Uint8Array(32);
@@ -350,7 +352,7 @@ function mockRpc(
   });
   const account = new x.AccountEntry({
     accountId: fixture.xdrPublicKey(),
-    balance: host ? 100000000n : 10000600n,
+    balance: balance ?? (host ? 100000000n : 10000600n),
     seqNum: 9007199254740993n,
     numSubEntries: 0,
     inflationDest: null,
@@ -368,6 +370,53 @@ function mockRpc(
     active ? 'create' : 'upload',
     bytes,
   );
+  let simulations = 0;
+  const hash = new x.Hash(sha(bytes));
+  const storage = ['Admin', 'Amount', 'Count'].map(
+    (name, i) =>
+      new x.ScMapEntry({
+        key: x.ScVal.scvVec([x.ScVal.scvSymbol(name)]),
+        val: [
+          new Address(source).toScVal(),
+          nativeToScVal(BigInt(intent.amount), { type: 'i128' }),
+          x.ScVal.scvU64(0n),
+        ][i]!,
+      }),
+  );
+  const data = active
+    ? x.LedgerEntryData.contractData(
+        new x.ContractDataEntry({
+          ...instance.value,
+          ext: x.ExtensionPoint.v0(),
+          val: x.ScVal.scvContractInstance(
+            new x.ScContractInstance({
+              executable: x.ContractExecutable.contractExecutableWasm(hash),
+              storage,
+            }),
+          ),
+        }),
+      )
+    : x.LedgerEntryData.contractCode(
+        new x.ContractCodeEntry({
+          ext: x.ContractCodeEntryExt.v0(),
+          hash,
+          code: bytes,
+        }),
+      );
+  const stateChanges = [
+    {
+      key: encode(active ? instance : code),
+      type: 'created',
+      before: null,
+      after: encode(
+        new x.LedgerEntry({
+          data,
+          lastModifiedLedgerSeq: 0,
+          ext: x.LedgerEntryExt.v0(),
+        }),
+      ),
+    },
+  ];
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, options: RequestInit) => {
@@ -464,29 +513,48 @@ function mockRpc(
         }
         result = { latestLedger: 100, entries };
       } else if (method === 'simulateTransaction') {
+        const n = simulations++;
+        const enforcing = enforce || n > 0;
+        const sample = enforce || !n ? host : passes?.[n - 1];
         if (host) {
+          if (!sample) throw Error('Unexpected host simulation');
           expect(change).toBe(active ? 'active' : '');
           expect(time).toBe(1000);
-          checkHostRequest(params, host, bytes, active, protocol, enforce);
+          checkHostRequest(
+            params,
+            passes && n ? { ...sample, prepared: params.transaction } : sample,
+            bytes,
+            active,
+            protocol,
+            enforcing,
+          );
         }
-        if (enforce) expect(params.authMode).toBe('enforce');
+        if (enforcing) expect(params.authMode).toBe('enforce');
         else expect(Object.keys(params)).toEqual(['transaction']);
         expect(
           TransactionBuilder.fromXDR(params.transaction, Networks.TESTNET)
             .signatures,
         ).toHaveLength(0);
-        host?.onValidated?.();
+        sample?.onValidated?.();
         if (change === 'stall') return new Promise<Response>(() => {});
         result =
           change === 'restore'
             ? { ...response, restorePreamble: {} }
-            : host
-              ? host.reply
-              : response;
+            : sample
+              ? sample.reply
+              : { ...response, stateChanges };
       } else throw Error('Unexpected RPC');
       return Response.json({ jsonrpc: '2.0', id, result });
     }),
   );
+  return {
+    headerHash: sha(header.toXdr()).toString('hex'),
+    previousHash: '00'.repeat(32),
+    accountHash: createHash('sha256')
+      .update(account.toXdr())
+      .update('98')
+      .digest('hex'),
+  };
 }
 
 export {

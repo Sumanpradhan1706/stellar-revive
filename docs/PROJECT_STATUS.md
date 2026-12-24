@@ -1,6 +1,6 @@
 # Project status
 
-SR-006D adds [isolated host probes](SOROBAN_HOST_INTEROPERABILITY.md) from PR #8 merge `32b3aa2`. Both Rust graphs resolve. Windows Application Control blocked generated build scripts. R2 verified host execution on protocols 27 and 30. Production preview rejected all four resource differences. R3 verified both hosts on Linux. Four isolated Option B previews passed and all four released previews failed closed. [R4A/B](SOROBAN_RPC_INTEROPERABILITY.md) adds an unexecuted private RPC workflow. Real RPC and Core application remain unverified. Deployment remains disabled.
+SR-006D adds [isolated host probes](SOROBAN_HOST_INTEROPERABILITY.md) from PR #8 merge `32b3aa2`. Both Rust graphs resolve. Windows Application Control blocked generated build scripts. R2 verified host execution on protocols 27 and 30. Production preview rejected all four resource differences. R3 verified both hosts on Linux. Four isolated Option B previews passed and all four released previews failed closed. [R4A/B](SOROBAN_RPC_INTEROPERABILITY.md) verified private unsigned RPC upload estimates on both protocols. [R5](DEPLOYMENT_PREPARATION.md#sr-006d-r5) changes local resource selection and preserves exact signed preview. R4C-2 genuine private application remains deferred. Deployment remains disabled.
 
 SR-006C starts at PR #7 merge `a21bc50`. The [baseline checks](VERIFICATION.md#sr-006c) cover SR-006A/B only.
 

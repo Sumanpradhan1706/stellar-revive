@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import {
   checkPaymentIntent,
   deploymentProtocol,
@@ -42,12 +43,26 @@ interface Intent {
   validitySeconds: string;
 }
 interface Input {
+  version?: string;
+  preparation?:
+    | {
+        algorithm: 'record-enforce-freeze-1';
+        draftHash: string;
+        recordingData: string;
+        candidateHash: string;
+        effects: string;
+        verification: string;
+      }
+    | undefined;
   intent: Intent;
   operation: OperationKind;
   source: { sequence: string; baseFeeStroops: string; ledger: number };
   minTime: number;
   maxTime: number;
   observation: {
+    anchor?:
+      | { headerHash: string; previousHash: string; accountHash: string }
+      | undefined;
     protocol: number;
     ledger: number;
     code: 'active' | 'missing';
@@ -237,7 +252,7 @@ function expected(i: Intent, kind: OperationKind, wasm?: Uint8Array) {
   };
 }
 
-function draft(input: Input, wasm: Uint8Array) {
+export function draft(input: Input, wasm: Uint8Array) {
   const { intent: i, source, operation, minTime, maxTime, observation } = input;
   deploymentProtocol(observation.protocol);
   check(
@@ -361,8 +376,25 @@ export function assembleDeployment(
   response: unknown,
 ) {
   const { tx, policy } = draft(input, wasm);
-  const { latestLedger, transactionData, minResourceFee, auth, data } =
-    simulation(input, policy, wasm, response, false);
+  return assemble(
+    input,
+    tx,
+    policy,
+    simulation(input, policy, wasm, response, false),
+  );
+}
+function assemble(
+  input: Input,
+  tx: ReturnType<typeof draft>['tx'],
+  policy: ReturnType<typeof expected>,
+  {
+    latestLedger,
+    transactionData,
+    minResourceFee,
+    auth,
+    data,
+  }: ReturnType<typeof simulation>,
+) {
   const assembled = rpc
     .assembleTransaction(tx, {
       id: 'deployment',
@@ -467,6 +499,7 @@ function simulation(
       );
     }
   }
+  let effects: string | undefined;
   if (stateChanges !== undefined) {
     check(Array.isArray(stateChanges) && stateChanges.length === 1);
     const change: unknown = stateChanges[0];
@@ -483,8 +516,35 @@ function simulation(
     const after = xdr.LedgerEntry.fromXdr(change.after, 'base64');
     check(encode(after) === change.after);
     verifyEffect(input, after.data, wasm);
+    if (input.version === 'sr006-prepared-3') {
+      check(
+        after.ext.type === 'v0' &&
+          after.lastModifiedLedgerSeq === 0 &&
+          data.ext.type === 'v0',
+      );
+      check(JSON.stringify(row.auth ?? []) === JSON.stringify(auth));
+      effects = sha(
+        JSON.stringify([
+          row.xdr,
+          auth,
+          events ?? [],
+          change.type,
+          change.key,
+          change.after,
+        ]),
+      ).toString('hex');
+    }
   }
-  return { latestLedger, transactionData, minResourceFee, auth, row, data };
+  check(input.version !== 'sr006-prepared-3' || effects);
+  return {
+    latestLedger,
+    transactionData,
+    minResourceFee,
+    auth,
+    row,
+    data,
+    effects,
+  };
 }
 function verifyEffect(
   input: Input,
@@ -548,23 +608,238 @@ export function verifyChanges(
   }
   check(resource && lifetime);
 }
-export async function simulateDeployment(
-  input: Input,
-  wasm: Uint8Array,
-  signal: AbortSignal,
+// Both footprints are checked against the operation, including key order and permissions.
+function compatible(
+  record: xdr.SorobanTransactionData,
+  final: xdr.SorobanTransactionData,
 ) {
-  const { tx } = draft(input, wasm);
+  check(
+    record.ext.type === 'v0' &&
+      final.ext.type === 'v0' &&
+      record.resources.diskReadBytes === final.resources.diskReadBytes &&
+      record.resources.writeBytes === final.resources.writeBytes,
+  );
+}
+
+function proof(
+  input: Input,
+  draftHash: string,
+  recordingData: string,
+  candidateHash: string,
+  effects: string,
+  finalHash: string,
+) {
+  const anchor = input.observation.anchor;
+  check(
+    anchor &&
+      [
+        anchor.headerHash,
+        anchor.previousHash,
+        anchor.accountHash,
+        effects,
+      ].every((v) => /^[0-9a-f]{64}$/.test(v)),
+  );
+  const algorithm = 'record-enforce-freeze-1' as const;
+  const verification = sha(
+    JSON.stringify([
+      algorithm,
+      input.observation.protocol,
+      input.source.ledger,
+      anchor.headerHash,
+      anchor.previousHash,
+      anchor.accountHash,
+      draftHash,
+      recordingData,
+      candidateHash,
+      effects,
+      finalHash,
+    ]),
+  ).toString('hex');
+  return {
+    algorithm,
+    draftHash,
+    recordingData,
+    candidateHash,
+    effects,
+    verification,
+  };
+}
+
+function verifyProof(p: Prepared, policy: ReturnType<typeof expected>) {
+  if (p.version !== 'sr006-prepared-3') {
+    check(
+      (p.version === undefined || p.version === 'sr006-prepared-2') &&
+        !p.preparation,
+    );
+    return;
+  }
+  const evidence = p.preparation;
+  check(evidence);
+  const recorded = resources(p, policy, evidence.recordingData);
+  compatible(recorded, resources(p, policy, p.transactionData));
+  check(
+    isDeepStrictEqual(
+      evidence,
+      proof(
+        p,
+        hashOf(body(p, policy)).toString('hex'),
+        evidence.recordingData,
+        hashOf(body(p, policy, recorded)).toString('hex'),
+        evidence.effects,
+        p.hash,
+      ),
+    ),
+  );
+}
+
+export async function simulateDeployment(
+  original: Input & {
+    source: {
+      closeTime: number;
+      balanceStroops: string;
+      baseReserveStroops: string;
+      address: string;
+      masterWeight: number;
+      low: number;
+      medium: number;
+      subentries: number;
+      extraSigners: number;
+      liabilities: string;
+      sponsorship: boolean;
+      state: string;
+    };
+  },
+  bytes: Uint8Array,
+  parent: AbortSignal,
+) {
+  const signal = AbortSignal.any([parent, AbortSignal.timeout(32000)]);
+  const snapshot = structuredClone(original);
+  check(
+    snapshot.version === 'sr006-prepared-3' &&
+      !snapshot.preparation &&
+      snapshot.observation.anchor,
+  );
+  check(
+    bytes instanceof Uint8Array &&
+      (snapshot.operation === 'upload' || snapshot.operation === 'create'),
+  );
+  const input = { ...snapshot, version: 'sr006-prepared-3' };
+  const wasm = Uint8Array.from(bytes);
+  const { source: s, intent: i } = input;
+  check(
+    [
+      i.maxFeeStroops,
+      i.maxInstructions,
+      i.maxWriteBytes,
+      i.maxDiskReadBytes,
+      i.maxResourceFee,
+      i.validitySeconds,
+      s.baseFeeStroops,
+      s.baseReserveStroops,
+    ].every(
+      (v) =>
+        typeof v === 'string' &&
+        /^[1-9][0-9]{0,9}$/.test(v) &&
+        BigInt(v) <= 4294967295n,
+    ),
+  );
+  check(
+    Number(i.validitySeconds) >= 30 &&
+      Number(i.validitySeconds) <= 300 &&
+      Number.isSafeInteger(input.minTime) &&
+      Number.isSafeInteger(s.closeTime) &&
+      Number.isSafeInteger(s.ledger) &&
+      s.ledger > 0 &&
+      /^(0|[1-9][0-9]{0,18})$/.test(s.sequence),
+  );
+  const { tx, policy } = draft(input, wasm);
+  check(
+    s.address === i.source &&
+      s.state === 'present' &&
+      s.masterWeight >= Math.max(1, s.low, s.medium) &&
+      s.extraSigners === 0 &&
+      s.subentries === 0 &&
+      s.liabilities === '0' &&
+      s.sponsorship === false &&
+      BigInt(s.sequence) < 9223372036854775807n &&
+      BigInt(s.baseFeeStroops) > 0n &&
+      BigInt(s.baseFeeStroops) < BigInt(i.maxFeeStroops) &&
+      BigInt(s.baseReserveStroops) > 0n &&
+      BigInt(s.balanceStroops) >=
+        2n * BigInt(s.baseReserveStroops) + BigInt(i.maxFeeStroops),
+  );
+  function fresh() {
+    signal.throwIfAborted();
+    const now = Math.floor(Date.now() / 1000);
+    check(
+      now >= input.minTime &&
+        now < input.maxTime &&
+        s.closeTime <= input.minTime &&
+        now - s.closeTime <= 30 &&
+        isDeepStrictEqual(snapshot, structuredClone(original)) &&
+        Buffer.from(bytes).equals(wasm),
+    );
+  }
+  fresh();
   const identity = await request('getNetwork', undefined, signal);
   check(
     identity.passphrase === Networks.TESTNET &&
       (identity.protocolVersion === input.observation.protocol ||
         identity.protocolVersion === String(input.observation.protocol)),
   );
-  const response = await request('simulateTransaction', tx.toXDR(), signal);
-  signal.throwIfAborted();
-  const assembled = assembleDeployment(input, wasm, response);
-  signal.throwIfAborted();
-  return assembled;
+  async function estimate(transaction: string, enforce: boolean) {
+    fresh();
+    const reply = await request(
+      'simulateTransaction',
+      transaction,
+      signal,
+      enforce ? 'enforce' : undefined,
+    );
+    fresh();
+    const verified = simulation(input, policy, wasm, reply, enforce);
+    const { effects, data } = verified;
+    check(effects);
+    // Always assemble from the bare draft. Never add a resource fee to a previous total.
+    const independent = draft(input, wasm);
+    return {
+      assembled: assemble(input, independent.tx, independent.policy, verified),
+      effects,
+      data,
+    };
+  }
+  const record = await estimate(tx.toXDR(), false);
+  const candidate = await estimate(record.assembled.unsignedXdr, true);
+  compatible(record.data, candidate.data);
+  check(candidate.effects === record.effects);
+  const final = await estimate(candidate.assembled.unsignedXdr, true);
+  check(
+    final.effects === candidate.effects &&
+      isDeepStrictEqual(final.assembled, candidate.assembled),
+  );
+  const last = await observeDeployment(i, signal);
+  fresh();
+  const { anchor, ...observed } = input.observation;
+  check(
+    isDeepStrictEqual(structuredClone(last.source), s) &&
+      isDeepStrictEqual(
+        structuredClone(last.observation),
+        structuredClone(observed),
+      ) &&
+      isDeepStrictEqual(structuredClone(last.anchor), anchor),
+  );
+
+  const preparation = proof(
+    input,
+    Buffer.from(tx.hash()).toString('hex'),
+    record.assembled.transactionData,
+    record.assembled.hash,
+    final.effects,
+    final.assembled.hash,
+  );
+  const prepared = { ...final.assembled, preparation };
+  validateDeployment({ ...input, ...prepared });
+  fresh();
+  return prepared;
 }
 export type Prepared = Input & {
   transactionData: string;
@@ -582,6 +857,7 @@ export function validateDeployment(p: Prepared) {
     p.operation,
     f.type === 'hostFunctionTypeUploadContractWasm' ? f.wasm : undefined,
   );
+  verifyProof(p, policy);
   const target = body(p, policy, resources(p, policy, p.transactionData));
   check(
     !original.signatures.length &&
@@ -626,7 +902,10 @@ export async function recheckDeployment(
     reply,
     true,
   );
-  check(checked.transactionData === p.transactionData);
+  check(
+    checked.transactionData === p.transactionData &&
+      checked.effects === p.preparation?.effects,
+  );
   signal.throwIfAborted();
   return fresh;
 }
@@ -711,6 +990,7 @@ export function verifyDeployment(
   signed: string,
 ) {
   const { policy } = draft(input, wasm);
+  verifyProof(input, policy);
   const target = body(
     input,
     policy,

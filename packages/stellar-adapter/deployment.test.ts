@@ -31,12 +31,17 @@ import {
   validClassicAddress,
 } from './src/index.js';
 import {
+  deploymentText,
+  artifactDigest,
   deploymentPlan,
   deploymentSource,
   loadPlan,
   type DeploymentIntent,
 } from '../core/src/index.js';
-import { assembleDeployment } from './src/deployment.js';
+import {
+  draft as deploymentDraft,
+  assembleDeployment,
+} from './src/deployment.js';
 import { runCli } from '../../apps/cli/src/cli.js';
 
 import {
@@ -58,6 +63,7 @@ const plan = await loadPlan('examples/payment-demo/revive.yaml');
 let root: string, blueprint: string;
 
 beforeEach(async () => {
+  vi.spyOn(Date, 'now').mockReturnValue(1000000);
   // Only the synthetic module hash is translated in Vitest. Constructor checks
   // and all local/ledger byte comparisons still run on the supplied fixture.
   const original = policy.checkPaymentIntent;
@@ -327,19 +333,27 @@ it.each(['wrong', 'ttl', 'network'])(
     ).rejects.toThrow();
   },
 );
+function anchored(anchor: ReturnType<typeof mockRpc>, protocol = 27) {
+  const { input } = scenario();
+  return {
+    ...input,
+    version: 'sr006-prepared-3',
+    observation: { ...input.observation, protocol, anchor },
+  };
+}
 it('bounds a stalled simulation even when the transport ignores cancellation', async () => {
-  mockRpc(moduleBytes, 'stall');
+  const anchor = mockRpc(moduleBytes, 'stall');
   await expect(
-    simulateDeployment(scenario().input, moduleBytes, AbortSignal.timeout(100)),
+    simulateDeployment(anchored(anchor), moduleBytes, AbortSignal.timeout(100)),
   ).rejects.toThrow();
   expect(methods).toEqual(['getNetwork', 'simulateTransaction']);
 });
 it.each(['restore', 'network', ''])(
   'validates simulation over a read-only transport %s',
   async (change) => {
-    mockRpc(moduleBytes, change);
+    const anchor = mockRpc(moduleBytes, change);
     const result = simulateDeployment(
-      scenario().input,
+      anchored(anchor),
       moduleBytes,
       AbortSignal.timeout(2000),
     );
@@ -348,7 +362,19 @@ it.each(['restore', 'network', ''])(
     expect(methods).toEqual(
       change === 'network'
         ? ['getNetwork']
-        : ['getNetwork', 'simulateTransaction'],
+        : change
+          ? ['getNetwork', 'simulateTransaction']
+          : [
+              'getNetwork',
+              'simulateTransaction',
+              'simulateTransaction',
+              'simulateTransaction',
+              'getNetwork',
+              'getLedgerEntries',
+              'getLatestLedger',
+              'getNetwork',
+              'getLedgerEntries',
+            ],
     );
   },
 );
@@ -385,7 +411,12 @@ it('rejects a substituted or additional operation with a valid fixture signature
 async function cli(name: string, ...extra: string[]) {
   let out = '',
     err = '';
-  const status = await runCli(
+  const built = '../../apps/cli/dist/cli.js';
+  const entry: typeof runCli =
+    process.env.SR_VERIFY_DEPLOYMENT === '1'
+      ? (await import(built)).runCli
+      : runCli;
+  const status = await entry(
     [
       name + '-deployment',
       blueprint,
@@ -546,15 +577,14 @@ it('enforces constructor restrictions without a CLI caller', async () => {
 it.each([27, 30])(
   'binds supported protocol %i from header through simulation',
   async (protocol) => {
-    mockRpc(moduleBytes, '', 1000, protocol);
+    const anchor = mockRpc(moduleBytes, '', 1000, protocol);
     const { observation } = await observeDeployment(
       intent,
       AbortSignal.timeout(2000),
     );
     expect(observation.protocol).toBe(protocol);
-    const { input } = scenario();
     const assembled = await simulateDeployment(
-      { ...input, observation: { ...input.observation, protocol } },
+      anchored(anchor, protocol),
       moduleBytes,
       AbortSignal.timeout(2000),
     );
@@ -586,10 +616,10 @@ it.each(['header-conflict', 'code-conflict', 'unknown-representation'])(
   },
 );
 it('rejects even another reviewed protocol before simulation', async () => {
-  mockRpc(moduleBytes, '', 1000, 30);
+  const anchor = mockRpc(moduleBytes, '', 1000, 30);
   await expect(
     simulateDeployment(
-      scenario().input,
+      anchored(anchor),
       moduleBytes,
       AbortSignal.timeout(2000),
     ),
@@ -797,6 +827,9 @@ for (const mode of ['wasm', 'production', 'experimental']) {
         protocol,
         false,
         host?.record,
+        host && !experimental && !historical && !replay
+          ? [host.enforce, host.observation('repeatEnforce')]
+          : undefined,
       );
       const cwd = process.cwd();
       const prepared = '.stellar-transactions/test.prepared.json',
@@ -845,10 +878,24 @@ for (const mode of ['wasm', 'production', 'experimental']) {
             minTime,
             maxTime: minTime + Number(verified.intent.validitySeconds),
           } as const;
-          const first = await simulateDeployment(draft, bytes, signal);
+          const first = assembleDeployment(
+            draft,
+            bytes,
+            await request(
+              'simulateTransaction',
+              deploymentDraft(draft, bytes).tx.toXDR(),
+              signal,
+            ),
+          );
           expect(first).toEqual(
             assembleDeployment(draft, bytes, host.record.reply),
           );
+          if (!experimental && (historical || replay)) {
+            const text = deploymentText({ ...draft, ...first });
+            await mkdir('.stellar-transactions', { recursive: true });
+            await writeFile(prepared, text, { flag: 'wx', mode: 0o600 });
+            return { digest: artifactDigest(text), hash: first.hash };
+          }
           const phases: string[] = [];
           const final = await freezeOptionB(
             draft,
@@ -894,12 +941,11 @@ for (const mode of ['wasm', 'production', 'experimental']) {
           expect(result.out).not.toContain('unsignedXdr');
           return JSON.parse(result.out);
         };
-        const { digest, hash } = experimental
-          ? await prototype()
-          : await released();
+        const legacy = experimental || historical || replay;
+        const { digest, hash } = legacy ? await prototype() : await released();
         const original = await readFile(prepared, 'utf8');
         expect(JSON.parse(original)).toMatchObject({
-          version: 'sr006-prepared-2',
+          version: legacy ? 'sr006-prepared-2' : 'sr006-prepared-3',
           observation: {
             protocol,
             anchor: {
@@ -909,7 +955,11 @@ for (const mode of ['wasm', 'production', 'experimental']) {
             },
           },
         });
-        if (!experimental) expect((await prepare()).status).toBe(1);
+        if (!experimental) {
+          const previous = methods.length;
+          expect((await prepare()).status).toBe(1);
+          expect(methods).toHaveLength(previous);
+        }
         expect(await readFile(prepared, 'utf8')).toBe(original);
         const tx = TransactionBuilder.fromXDR(
           JSON.parse(original).unsignedXdr,
@@ -947,7 +997,7 @@ for (const mode of ['wasm', 'production', 'experimental']) {
           true,
           host
             ? {
-                ...(experimental
+                ...(experimental || !legacy
                   ? host.observation('independentEnforce')
                   : host.enforce),
                 onValidated,
@@ -976,12 +1026,18 @@ for (const mode of ['wasm', 'production', 'experimental']) {
         if (host) expect(onValidated).toHaveBeenCalledTimes(1);
         expect(await readFile(signed, 'utf8')).toBe(signedBytes);
         if (historical || replay) expect(host?.stable).toBe(false);
-        if (!experimental && host && !host.stable) {
+        if (!experimental && host && (historical || replay)) {
           expect(previewed.status).toBe(1);
           expect(await readFile(prepared, 'utf8')).toBe(original);
-          if (historical || replay) return;
-          throw Error(
-            'Host resource XDR changed between modes. Preview rejected. Independent review required.',
+          return;
+        }
+        if (host && !legacy) {
+          expect(host.stable).toBe(false);
+          expect(JSON.parse(original).preparation.recordingData).toBe(
+            host.record.reply.transactionData,
+          );
+          expect(JSON.parse(original).transactionData).toBe(
+            host.enforce.reply.transactionData,
           );
         }
         expect(previewed.status).toBe(0);
@@ -997,7 +1053,7 @@ for (const mode of ['wasm', 'production', 'experimental']) {
           (await preview('--confirm-testnet-deployment', salt)).status,
         ).toBe(1);
         expect((await preview('--hash', hash)).status).toBe(1);
-        if (experimental && host) {
+        if ((experimental || !legacy) && host) {
           const checked = vi.fn();
           mockRpc(
             bytes,
@@ -1217,3 +1273,305 @@ it.each(['reserve', 'resource cap', 'operation', 'authorization'])(
     expect(enforce).not.toHaveBeenCalled();
   },
 );
+
+// R5 transport fixtures. Every request still crosses the public adapter and JSON decoder.
+function intercept(
+  change: (index: number, result: Record<string, unknown>) => void,
+) {
+  const transport = globalThis.fetch;
+  let count = 0;
+  vi.stubGlobal('fetch', async (...args: Parameters<typeof fetch>) => {
+    const reply = await (await transport(...args)).json();
+    if (methods.at(-1) === 'simulateTransaction') change(++count, reply.result);
+    return Response.json(reply);
+  });
+  return () => count;
+}
+it.each([27, 30])(
+  'R5 freezes instructions independently of fee on %i',
+  async (protocol) => {
+    const input = anchored(mockRpc(moduleBytes, '', 1000, protocol), protocol);
+    const { data } = scenario();
+    const calls = intercept((n, r) => {
+      if (n > 1) r.transactionData = data({ instructions: 101 });
+    });
+    const result = await simulateDeployment(
+      input,
+      moduleBytes,
+      AbortSignal.timeout(3000),
+    );
+    expect(calls()).toBe(3);
+    expect(result.preparation.recordingData).toBe(data());
+    expect(result.transactionData).toBe(data({ instructions: 101 }));
+    expect(result.hash).not.toBe(result.preparation.candidateHash);
+    const tx = TransactionBuilder.fromXDR(result.unsignedXdr, Networks.TESTNET);
+    expect(tx.fee).toBe('600');
+    tx.sign(fixture);
+    const record = { ...input, ...result };
+    verifyDeployment(record, moduleBytes, tx.toXDR());
+    for (const key of Object.keys(record.preparation)) {
+      expect(() =>
+        verifyDeployment(
+          { ...record, preparation: { ...record.preparation, [key]: salt } },
+          moduleBytes,
+          tx.toXDR(),
+        ),
+      ).toThrow();
+    }
+    expect(() =>
+      verifyDeployment(
+        { ...record, version: 'sr006-prepared-2' },
+        moduleBytes,
+        tx.toXDR(),
+      ),
+    ).toThrow();
+    expect(() =>
+      verifyDeployment(
+        { ...record, preparation: undefined },
+        moduleBytes,
+        tx.toXDR(),
+      ),
+    ).toThrow();
+  },
+);
+it.each([
+  [1, 'over'],
+  [2, 'over'],
+  [3, 'over'],
+  [2, 'disk'],
+  [2, 'write'],
+  [2, 'fee'],
+  [3, 'price'],
+  [3, 'unstable'],
+  [3, 'footprint'],
+  [3, 'restore'],
+  [2, 'auth'],
+  [3, 'ledger'],
+  [2, 'malformed'],
+  [3, 'effects'],
+  [2, 'result'],
+  [3, 'events'],
+  [2, 'cancel'],
+  [2, 'stale'],
+  [1, 'sequence'],
+  [1, 'salt'],
+  [1, 'amount'],
+  [1, 'source'],
+  [2, 'sponsor'],
+  [2, 'balance'],
+  [2, 'bytes'],
+  [3, 'header'],
+] as const)('R5 stops at pass %i for %s', async (stage, mutation) => {
+  const { data } = scenario();
+  const input = anchored(mockRpc());
+  input.source = { ...input.source };
+  const bytes = Buffer.from(moduleBytes);
+  const controller = new AbortController();
+  const calls = intercept((n, r) => {
+    if (n !== stage) return;
+    switch (mutation) {
+      case 'over':
+        r.transactionData = data({ instructions: 10000001 });
+        break;
+      case 'disk':
+        r.transactionData = data({ diskReadBytes: 11 });
+        break;
+      case 'write':
+        r.transactionData = data({ writeBytes: 4999 });
+        break;
+      case 'fee':
+        r.minResourceFee = '501';
+        r.transactionData = data({}, 501n);
+        break;
+      case 'price':
+        r.minResourceFee = '499';
+        r.transactionData = data({}, 499n);
+        break;
+      case 'unstable':
+        r.transactionData = data({ instructions: 101 });
+        break;
+      case 'footprint':
+        r.transactionData = scenario('create').data();
+        break;
+      case 'restore':
+        r.restorePreamble = {};
+        break;
+      case 'auth':
+        r.results = [
+          { ...scenario().result, auth: [scenario('create').auth()] },
+        ];
+        break;
+      case 'ledger':
+        r.latestLedger = 101;
+        break;
+      case 'malformed':
+        r.transactionData = 'bad';
+        break;
+      case 'effects':
+        delete r.stateChanges;
+        break;
+      case 'result':
+        r.results = [scenario('create').result];
+        break;
+      case 'events':
+        r.events = ['bad'];
+        break;
+      case 'cancel':
+        controller.abort();
+        break;
+      case 'stale':
+        vi.spyOn(Date, 'now').mockReturnValue(1031000);
+        break;
+      case 'sequence':
+        input.source.sequence = '1';
+        break;
+      case 'salt':
+        input.intent.salt = 'ff'.repeat(32);
+        break;
+      case 'amount':
+        input.intent.amount = '1';
+        break;
+      case 'source':
+        input.intent.source = address;
+        break;
+      case 'sponsor':
+        input.source.sponsorship = true;
+        break;
+      case 'balance':
+        input.source.balanceStroops = '0';
+        break;
+      case 'bytes':
+        bytes.fill(0);
+        break;
+      case 'header':
+        input.observation.anchor.headerHash = salt;
+        break;
+    }
+  });
+  await expect(
+    simulateDeployment(input, bytes, controller.signal),
+  ).rejects.toThrow();
+  expect(calls()).toBe(stage);
+});
+it('R5 rejects a different final header at the same height', async () => {
+  const input = anchored({ ...mockRpc(), headerHash: salt });
+  await expect(
+    simulateDeployment(input, moduleBytes, AbortSignal.timeout(3000)),
+  ).rejects.toThrow();
+  expect(methods.at(-1)).toBe('getLedgerEntries');
+});
+if (process.env.SR_R5_RPC_REPLAY === '1') {
+  it.each([
+    [
+      27,
+      '17775761158',
+      'b360ffbaf5cbf825580b946abf8bc415ade541c4c86e2581b5786931670a7ef7',
+    ],
+    [
+      30,
+      '17775452547',
+      '5942aed140470abf8de1fb3d185c3ffa9783824e7f87f0e5121c47f32f4f2704',
+    ],
+  ] as const)(
+    'R5 retained RPC upload protocol %i',
+    async (protocol, id, digest) => {
+      vi.restoreAllMocks();
+      vi.spyOn(Date, 'now').mockReturnValue(1000000);
+      const bytes = await readFile(
+        '.tmp/SR-005-R1-8a16f78/extracted/payment.wasm',
+      );
+      const file = await readFile(
+        '.tmp/SR-006D-R4AB-R2-6228a4a/publication/extracted/' +
+          id +
+          '/report.json',
+      );
+      expect(sha(file).toString('hex')).toBe(digest);
+      const report = JSON.parse(file.toString());
+      expect(report.schema).toBe('sr4-rpc-v1');
+      const rows = report.rows.slice(1, 4);
+      expect(rows.map((row: { stage: string }) => row.stage)).toEqual([
+        'record',
+        'candidate',
+        'repeat',
+      ]);
+      const anchor = mockRpc(
+        bytes,
+        '',
+        1000,
+        protocol,
+        false,
+        undefined,
+        undefined,
+        100000000n,
+      );
+      const input = anchored(anchor, protocol);
+      input.source = { ...input.source, balanceStroops: '100000000' };
+      input.intent = {
+        ...input.intent,
+        wasmHash: sha(bytes).toString('hex'),
+        maxResourceFee: '1000000',
+        maxFeeStroops: '1000100',
+      };
+      const calls = intercept((n, r) => {
+        const wire = rows[n - 1].wire;
+        expect(wire.latestLedger).toBe(rows[0].wire.latestLedger);
+        for (const key of Object.keys(r)) delete r[key];
+        Object.assign(r, wire, { latestLedger: 100 });
+      });
+      const prepared = await simulateDeployment(
+        input,
+        bytes,
+        AbortSignal.timeout(3000),
+      );
+      expect(calls()).toBe(3);
+      expect(prepared.preparation.recordingData).toBe(
+        rows[0].wire.transactionData,
+      );
+      expect(prepared.transactionData).toBe(rows[1].wire.transactionData);
+      expect(prepared.transactionData).not.toBe(
+        prepared.preparation.recordingData,
+      );
+    },
+  );
+}
+
+it.each([1, 2, 3])(
+  'R5 rejects duplicate creation roots at pass %i',
+  async (stage) => {
+    const { input, result } = scenario('create');
+    const anchor = mockRpc(moduleBytes, 'active');
+    const calls = intercept((n, r) => {
+      if (n === stage)
+        r.results = [{ ...result, auth: [...result.auth, ...result.auth] }];
+    });
+    await expect(
+      simulateDeployment(
+        {
+          ...input,
+          version: 'sr006-prepared-3',
+          observation: { ...input.observation, anchor },
+        },
+        moduleBytes,
+        AbortSignal.timeout(3000),
+      ),
+    ).rejects.toThrow();
+    expect(calls()).toBe(stage);
+  },
+);
+it('R5 shared deadline stops final enforcement without another request', async () => {
+  const input = anchored(mockRpc());
+  const transport = globalThis.fetch;
+  let count = 0;
+  vi.stubGlobal('fetch', async (...args: Parameters<typeof fetch>) => {
+    const reply = await transport(...args);
+    if (methods.at(-1) === 'simulateTransaction' && ++count === 3)
+      return new Promise<Response>(() => {});
+    return reply;
+  });
+  const budget = AbortSignal.timeout(350);
+  await expect(
+    simulateDeployment(input, moduleBytes, budget),
+  ).rejects.toThrow();
+  expect(budget.aborted).toBe(true);
+  expect(count).toBe(3);
+});
