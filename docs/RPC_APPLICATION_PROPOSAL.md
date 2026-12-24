@@ -1,6 +1,30 @@
-# R4C proposal only
+# Private Core application experiment (R4C-1)
 
-**Blocked pending explicit authorization from Suman Pradhan.** No application runner, signing route or submission implementation is included.
+**Implementation under independent review. Execution remains blocked pending separate authorization by Suman Pradhan.** The [manual workflow](../.github/workflows/core-application.yml) and [isolated harness](../tools/soroban-core-interop/run.mjs) implement the two private operations. Neither has been executed against a live ledger in R4C-1. R2 verified unsigned upload simulation on protocols 27 and 30. A simulator estimate does not prove admission.
+
+## Implemented boundaries
+
+The runner accepts a protocol number only. It generates fresh private material and reuses the R4A/B pinned network-none runtime, protected bootstrap, verified genesis and synchronized validator, captive and RPC snapshots. The signer and the fixed Core queue route are private to the entry point. There are no external URLs, arbitrary operations, fee overrides, keys or signed envelope inputs. The two scopes are upload and then creation. The slot for each is consumed before submission. An ambiguous response terminates the run.
+
+The harness expects the reviewed 4,336-byte module and uses the R4 fixture salt of 32 bytes of value 4. Constructor arguments are the disposable source and positive i128 amount 9007199254740993. Recording starts without credentials. Creation requires exactly the source root and one constructor child. The enforcement request always carries that validated tree. An enforcing response may omit output authorization. The frozen resources must survive independent reconstruction and repeat. The source, amount, address, instance keys, code hash, footprint and resource limits are checked again from independent inputs.
+
+Only a pending queue response permits bounded read-only confirmation. The runner cross-checks getTransaction against getLedgers, the exact envelope, header chain, transaction and result set hashes, success commitment, metadata and new ledger entries. It reconciles the initial debit, final charged fee, optional refund, sequence and independently read balance before proceeding. A dedicated source and a single transaction in the inclusion ledger are required. Extra transactions or unsupported representations stop the run. The post-creation read decodes the executable and all three instance fields directly. Getter simulations and deliberate failed applications remain future work.
+
+The manual workflow requires the owner, exact repository, feature ref, approved commit input, first attempt and a protected independent review environment. Configure required reviewers and prevent self-review before any dispatch. The workflow file must also be available on the default branch for native manual dispatch. No default branch change is part of this review. The evidence contains public commitments and resource data only. Network-dependent proofs and signatures are checked in memory. Re-verify the original GitHub archive, run, job, commit, SHA256SUMS, both application reports and both independent teardown outcomes before interpreting any result.
+
+## R4C-1-R1 readback and history
+
+A receipt can advance the 45-second, 90-read poll only after validating the requested hash, continuous ledger coverage and close times, and the absence of inclusion evidence. Both pinned RPC versions use string timestamps. A missing transaction can have omitted inclusion fields or the documented zero values. No acknowledgment or polling outcome authorizes a repeat submission. Every observed generalized transaction set and result set must match its ledger header, including empty ledgers around inclusion.
+
+The runner validates `sr4c-application-v2` with independent run context and in-memory state before publishing the serialized file. It reconstructs transaction bodies, footprints, constructor and accounting relationships. The public record cannot restore private network material or authenticate its own provenance. A bounded `sr4c-failure-v1` projection excludes raw exceptions and unvalidated partial payloads. Require the report checksum, external artifact provenance, step conclusions and independent cleanup result. An incomplete archive cannot establish application.
+
+The workflow remains blocked. A separately reviewed registration-only change could place the same manual workflow at the same path on the default branch with its exact feature-ref guard. Require a distinct eligible human reviewer, prevent self-review, restrict the environment to the reviewed feature branch and disable administrative bypass. AI review does not supply that approval.
+
+## Offline verification
+
+Run `node --test tools/soroban-core-interop/checks.mjs` from the repository root with the verified payment artifact at `.tmp/SR-005-R1-8a16f78/extracted/payment.wasm`. The workflow uses its own digest-checked rebuild with `SR4C_FIXTURE=build`. The synthetic fixtures use unsigned envelopes and fabricated local history. They never call Docker, start services or sign transactions. See [R4A/B](SOROBAN_RPC_INTEROPERABILITY.md) for the infrastructure assumptions.
+
+## Review sequence and future work
 
 1. Review the private ledger, binaries, network isolation, exact source, maximum fees, operations, attempt count and teardown. Use a fresh private passphrase, disposable genesis root and no owner bindings. Authorize any additional initialization separately.
 2. Capture genesis header, ledger hash, balances, next sequence, fee rates, limits, absence of matching code and the deterministic address. Require one bounded private upload with the approved payment digest. This is the smallest proposed prerequisite for positive R4B creation. Stop if inclusion or outcome is ambiguous. Never retry automatically.
