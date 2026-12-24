@@ -8,7 +8,7 @@ Live deployment remains disabled. The approved binary is the SR-005-R1 payment m
 | ----- | ------------------------------------------------------------------------------------ | ---------------------------------------- |
 | A     | Existing synthetic fixtures and bridge mutation tests                                | CONTROLLED                               |
 | B     | Authenticated module, synthetic RPC, disposable signatures and compiled restrictions | CONTROLLED                               |
-| C     | Official host on disposable snapshots, including authorization enforcement           | R2 verified 27 and 30. R3 pending        |
+| C     | Official host on disposable snapshots, including authorization enforcement           | R2 and R3 verified 27 and 30.            |
 | D     | Core application, sequence and fee effects, transaction result and metadata          | BLOCKED, no isolated Core                |
 | E     | RPC server wire interoperability                                                     | BLOCKED, no isolated RPC or backing Core |
 | F     | Public submission                                                                    | DEFERRED and prohibited                  |

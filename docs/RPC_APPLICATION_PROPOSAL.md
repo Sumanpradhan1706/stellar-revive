@@ -1,0 +1,12 @@
+# R4C proposal only
+
+**Blocked pending explicit authorization from Suman Pradhan.** No application runner, signing route or submission implementation is included.
+
+1. Review the private ledger, binaries, network isolation, exact source, maximum fees, operations, attempt count and teardown. Use a fresh private passphrase, disposable genesis root and no owner bindings. Authorize any additional initialization separately.
+2. Capture genesis header, ledger hash, balances, next sequence, fee rates, limits, absence of matching code and the deterministic address. Require one bounded private upload with the approved payment digest. This is the smallest proposed prerequisite for positive R4B creation. Stop if inclusion or outcome is ambiguous. Never retry automatically.
+3. Bind the unsigned body, network ID, envelope hash and source to the independently observed ledger-close transaction set and result pair. Validate the operation result XDR, success commitment and return bytes, code hash, exact code entry, TTL creation and any rent changes. Require a fresh active code read and vacant instance before separately authorized creation.
+4. Review the exact creation root and single constructor child with the synthetic deployer, salt and amount. For a separate creation transaction capture the derived address, executable hash, instance changes, constructor state, event commitments and TTL creation or extension. Verify subsequent read-only code and instance observations and getter simulations.
+5. On separately approved disposable fixtures distinguish successful inclusion, deliberately included failure and admission rejection. Record transaction and operation codes, source sequence before and after, inclusion fee, resource charge, actual refund and net account delta. Verify ledger-close metadata, fee processing, transaction metadata and return-value commitments against independent hashes. Never infer rejection or settlement from RPC simulation, timeout or absence alone.
+6. Compare reconciliation offline using a separate namespace and synthetic evidence. Keep unavailable attribution unresolved. Preserve production journal semantics and reservations. Do not write deployment records or release historical claims. Remove the runtime and verify teardown. Retain bounded redacted hashes, decoding results and non-sensitive state differences only. Exclude keys, credentials, signed artifacts, raw logs and databases.
+
+A future application result cannot authorize production deployment or a production policy change.

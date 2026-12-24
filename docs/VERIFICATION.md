@@ -453,4 +453,12 @@ Source and SDK inspection used Get-Content, Get-ChildItem and rg. Installed SDK 
 
 ## SR-006D-R3
 
-Use the [R2 replay instructions](SOROBAN_HOST_INTEROPERABILITY.md#sr-006d-r3) for eight opt-in tests. The default suite uses synthetic data and needs no downloaded host reports. Keep CLI rejection, experimental preview and Linux probe results separate. Run the independent runner tests with `node --test tools/soroban-interop/results.test.mjs`. Both workspaces must pass frozen metadata and rustfmt. Native R3 checks and genuine new probe results require a permitted build environment.
+Use the [R2 replay instructions](SOROBAN_HOST_INTEROPERABILITY.md#sr-006d-r3) for eight opt-in tests. The default suite uses synthetic data and needs no downloaded host reports. Keep CLI rejection, experimental preview and Linux probe results separate. Run the independent runner tests with `node --test tools/soroban-interop/results.test.mjs`. Both workspaces must pass frozen metadata and rustfmt. [R3 Linux](https://github.com/Sumanpradhan1706/stellar-revive/actions/runs/51390995102) completed both probes and four experimental comparisons. The released comparison gate failed in all four cases.
+
+## SR-006D-R4A/B
+
+Run the separate controlled checks with `node --test tools/soroban-rpc-interop/checks.mjs`. See [private RPC verification](SOROBAN_RPC_INTEROPERABILITY.md) for prerequisites and evidence limits. No R4 Linux results have been collected.
+
+### R4A/B-R1 review
+
+Run formatting separately before tests. Repeat the controlled command above, check every harness module with `node --check` and parse the workflow and bootstrap shell without executing them. Review both serialized fixtures, mutation rejections and cleanup failures. Follow the [R1 evidence procedure](SOROBAN_RPC_INTEROPERABILITY.md#r1-evidence-and-failure-handling) for the difference between retained checks and confidential checks. No hosted execution is authorized by this review.

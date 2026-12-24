@@ -84,7 +84,7 @@ After building the CLI and placing the release WASM as described in the sample g
 node apps/cli/dist/index.js inspect-artifact examples/payment-demo/revive.yaml --contract payment --json
 ```
 
-SR-006D adds [isolated host probes](docs/SOROBAN_HOST_INTEROPERABILITY.md) for protocols 27 and 30. Both host runs await a compatible runner. The controlled CLI tests cannot establish Core application or RPC interoperability.
+SR-006D adds [isolated host probes](docs/SOROBAN_HOST_INTEROPERABILITY.md) for protocols 27 and 30. R3 verified native hosts but rejected all four production previews. [Private RPC verification](docs/SOROBAN_RPC_INTEROPERABILITY.md) awaits review and hosted execution.
 
 ## Blueprint version 1
 

@@ -1,6 +1,6 @@
 # Project status
 
-SR-006D adds [isolated host probes](SOROBAN_HOST_INTEROPERABILITY.md) from PR #8 merge `32b3aa2`. Both Rust graphs resolve. Windows Application Control blocked generated build scripts. R2 verified host execution on protocols 27 and 30. Production preview rejected all four resource differences. R3 reached guarded preview in four controlled Option B replays. The new Rust probes await hosted verification. Real RPC and Core application remain unverified. Deployment remains disabled.
+SR-006D adds [isolated host probes](SOROBAN_HOST_INTEROPERABILITY.md) from PR #8 merge `32b3aa2`. Both Rust graphs resolve. Windows Application Control blocked generated build scripts. R2 verified host execution on protocols 27 and 30. Production preview rejected all four resource differences. R3 verified both hosts on Linux. Four isolated Option B previews passed and all four released previews failed closed. [R4A/B](SOROBAN_RPC_INTEROPERABILITY.md) adds an unexecuted private RPC workflow. Real RPC and Core application remain unverified. Deployment remains disabled.
 
 SR-006C starts at PR #7 merge `a21bc50`. The [baseline checks](VERIFICATION.md#sr-006c) cover SR-006A/B only.
 
@@ -45,7 +45,7 @@ SR-004B started at `6ac29f0` on `feat/sr-004b-account-creation`. The owner confi
 ## In progress
 
 - SR-004C combines [inspection](ASSETS_AND_TRUSTLINES.md), [ChangeTrust preparation, signature verification and guarded submission](TRUSTLINE_CREATION.md). Controlled verification covers the shared engine. PR #4 merged.
-- [SR-006A/B](DEPLOYMENT_PREPARATION.md) covers payment planning, read-only readiness, simulated preparation and offline verification. PR #7 merged. [SR-006C](DEPLOYMENT_EXECUTION.md) adds preview, controlled execution and reconciliation. Real-host verification and independent review remain outstanding.
+- [SR-006A/B](DEPLOYMENT_PREPARATION.md) covers payment planning, read-only readiness, simulated preparation and offline verification. PR #7 merged. [SR-006C](DEPLOYMENT_EXECUTION.md) adds preview, controlled execution and reconciliation. Production compatibility, RPC verification and independent review remain outstanding.
 
 ## Planned
 

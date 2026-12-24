@@ -120,3 +120,7 @@ Pin one matching host and simulator per protocol in the [isolated host probes](S
 ## SR-006D-R3
 
 Approve [Option B](RESOURCE-POLICY-PROPOSAL.md#sr-006d-r3) for isolated validation only. Freeze the first enforcement estimate after one identical pre-sign repeat. Keep authorization reconstruction, exact preview equality, fee ceilings, independent signatures, source reservations and terminal evidence rules intact. An experiment cannot authorize a release or change how any existing preparation or journal is interpreted.
+
+## SR-006D-R4A/B
+
+Keep [private RPC simulation](SOROBAN_RPC_INTEROPERABILITY.md) in an independent workflow and test-only directory. Select protocol-specific image digests, verify Core and RPC binaries and start only isolated services with a synthetic genesis source. Never invoke the transaction-based settings upgrade. Require unchanged client ceilings, explicit enforcement, independent unsigned reconstruction and current-run evidence. Block positive creation pending an authorized active-code fixture. Production gates, reservation behavior and schemas remain unchanged. [R4C](RPC_APPLICATION_PROPOSAL.md) requires separate authorization.
