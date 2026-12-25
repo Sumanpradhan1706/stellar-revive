@@ -9,6 +9,7 @@ export default tseslint.config(
       '.tmp/**',
       '.stellar-transactions/**',
       '.revive/**',
+      '**/.revive-checkpoints/**',
       'coverage/**',
       '.vscode/**',
     ],

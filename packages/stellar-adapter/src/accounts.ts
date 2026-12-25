@@ -264,6 +264,7 @@ async function readLines(
   network: string,
   queries: LineQuery[],
   signal?: AbortSignal,
+  observed?: (protocol: number) => void,
 ) {
   if (network !== 'testnet' || queries.length > 100)
     throw new Error('Expected up to 100 Testnet trustlines.');
@@ -300,7 +301,7 @@ async function readLines(
   >();
   if (!queries.length) return results;
   try {
-    const { ledger, decoded } = await ledgerBatch(
+    const { ledger, decoded, protocol } = await ledgerBatch(
       [...requested.keys()],
       signal,
     );
@@ -317,6 +318,7 @@ async function readLines(
           : { ...query, state: 'absent', ledger },
       );
     }
+    observed?.(protocol);
   } catch (error) {
     const reason =
       error instanceof FailureError ? error.reason : 'invalid-rpc-response';
@@ -334,8 +336,10 @@ async function readAccounts(
     protocol: number,
     modified: number,
     sponsorship: ReturnType<typeof sponsorshipOf>,
+    address: string,
   ) => void,
   line?: LineQuery,
+  observed?: (protocol: number) => void,
 ) {
   if (
     network !== 'testnet' ||
@@ -368,7 +372,7 @@ async function readAccounts(
         data.value.accountId.toXdr('base64') ===
           target.accountId.toXdr('base64') && data.value.balance >= 0n,
       );
-      capture?.(data.value, protocol, modified, sponsorship);
+      capture?.(data.value, protocol, modified, sponsorship, target.address);
       results.set(target.address, {
         state: 'present',
         ledger,
@@ -384,6 +388,7 @@ async function readAccounts(
       const entry = decodeLine(trustKey, found.data, ledger, found.modified);
       throw new ExistingTrustline(entry.limit);
     }
+    observed?.(protocol);
   } catch (error) {
     if (error instanceof ExistingTrustline) throw error;
     const reason =
@@ -416,6 +421,7 @@ async function readContract(
   network: string,
   address: string,
   signal: AbortSignal,
+  observedProtocol?: (protocol: number) => void,
 ) {
   if (network !== 'testnet' || !validContract(address))
     throw new Error('Expected a Testnet contract.');
@@ -437,6 +443,7 @@ async function readContract(
     });
     const key = xdr.LedgerKey.contractData(target).toXdr('base64');
     const first = await contractBatch(key, signal);
+    observedProtocol?.(first.protocol);
     const row = first.decoded.get(key);
     if (!row)
       return {
@@ -521,6 +528,41 @@ export const accountInspector = {
     return readAccounts(network, addresses, deadline);
   },
 };
+
+// One instance per capture. Never attach extra fields to legacy inspection
+// results or share observations with funding and transaction services.
+export function checkpointInspector() {
+  const protocols = new Map<string, number>();
+  const sequences = new Map<string, string>();
+  return {
+    ...accountInspector,
+    protocols,
+    sequences,
+    lookup(network: string, addresses: string[], signal?: AbortSignal) {
+      return readAccounts(
+        network,
+        addresses,
+        signal,
+        (entry, _protocol, _modified, _sponsorship, address) => {
+          check(entry.seqNum >= 0n);
+          sequences.set(address, entry.seqNum.toString());
+        },
+        undefined,
+        (protocol) => protocols.set('accounts', protocol),
+      );
+    },
+    trustlines(network: string, queries: LineQuery[], signal?: AbortSignal) {
+      return readLines(network, queries, signal, (protocol) =>
+        protocols.set('lines', protocol),
+      );
+    },
+    contract(network: string, address: string, signal: AbortSignal) {
+      return readContract(network, address, signal, (protocol) =>
+        protocols.set(address, protocol),
+      );
+    },
+  };
+}
 
 export async function sourceEvidence(address: string) {
   return (await observeCreation(address)).source;

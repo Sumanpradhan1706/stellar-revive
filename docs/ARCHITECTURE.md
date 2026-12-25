@@ -1,5 +1,9 @@
 # Architecture
 
+## SR-007 public observations
+
+The CLI owns bounded reads, no-replacement checkpoint publication and rendering. The adapter supplies a per-capture inspector that records public sequence and protocol metadata through existing Testnet reads. Core shares observation collection with `inspect`, rebuilds the version-one plan and reconciles typed evidence on both capture and import. Comparison walks the new dependency order then prior removals. Planning consumes the same comparison without a signer, dispatch callback, journal or reservation service. The [offline example](ENVIRONMENT_RECOVERY.md) supplies synthetic observations outside the CLI.
+
 The CLI depends on core and the Stellar adapter. Core uses Zod, YAML and Node built-ins. The adapter uses the official Stellar SDK and Node networking APIs. Neither library imports the CLI.
 
 Both `validate` and `plan` read a bounded YAML document through core. The strict schema, normalization and graph checks run together. Validation returns the blueprint and planning returns the ordered steps. The CLI formats either result. Neither path calls the adapter.
