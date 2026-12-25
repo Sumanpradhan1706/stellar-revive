@@ -1,6 +1,6 @@
 # Private Core application experiment (R4C-1)
 
-**Implementation under independent review. Execution remains blocked pending separate authorization by Suman Pradhan.** The [manual workflow](../.github/workflows/core-application.yml) and [isolated harness](../tools/soroban-core-interop/run.mjs) implement the two private operations. Neither has been executed against a live ledger in R4C-1. R2 verified unsigned upload simulation on protocols 27 and 30. A simulator estimate does not prove admission.
+**R4C-2 execution is deferred.** The [inactive template](../tools/soroban-core-interop/templates/core-application.yml.txt) and [isolated harness](../tools/soroban-core-interop/run.mjs) describe two private operations. Neither has run against a live ledger in R4C-1. R4A/B-R2 verified private unsigned upload simulation on protocols 27 and 30. Genuine positive RPC creation and transaction admission remain unverified.
 
 ## Implemented boundaries
 
@@ -10,7 +10,7 @@ The harness expects the reviewed 4,336-byte module and uses the R4 fixture salt 
 
 Only a pending queue response permits bounded read-only confirmation. The runner cross-checks getTransaction against getLedgers, the exact envelope, header chain, transaction and result set hashes, success commitment, metadata and new ledger entries. It reconciles the initial debit, final charged fee, optional refund, sequence and independently read balance before proceeding. A dedicated source and a single transaction in the inclusion ledger are required. Extra transactions or unsupported representations stop the run. The post-creation read decodes the executable and all three instance fields directly. Getter simulations and deliberate failed applications remain future work.
 
-The manual workflow requires the owner, exact repository, feature ref, approved commit input, first attempt and a protected independent review environment. Configure required reviewers and prevent self-review before any dispatch. The workflow file must also be available on the default branch for native manual dispatch. No default branch change is part of this review. The evidence contains public commitments and resource data only. Network-dependent proofs and signatures are checked in memory. Re-verify the original GitHub archive, run, job, commit, SHA256SUMS, both application reports and both independent teardown outcomes before interpreting any result.
+The template requires the owner, exact repository, feature ref, approved commit input, first attempt and a protected independent review environment. Configure required reviewers and prevent self-review before any dispatch. The workflow file must also be available on the default branch for native manual dispatch. No default branch change is part of this review. The evidence contains public commitments and resource data only. Network-dependent proofs and signatures are checked in memory. Re-verify the original GitHub archive, run, job, commit, SHA256SUMS, both application reports and both independent teardown outcomes before interpreting any result.
 
 ## R4C-1-R1 readback and history
 
@@ -18,11 +18,11 @@ A receipt can advance the 45-second, 90-read poll only after validating the requ
 
 The runner validates `sr4c-application-v2` with independent run context and in-memory state before publishing the serialized file. It reconstructs transaction bodies, footprints, constructor and accounting relationships. The public record cannot restore private network material or authenticate its own provenance. A bounded `sr4c-failure-v1` projection excludes raw exceptions and unvalidated partial payloads. Require the report checksum, external artifact provenance, step conclusions and independent cleanup result. An incomplete archive cannot establish application.
 
-The workflow remains blocked. A separately reviewed registration-only change could place the same manual workflow at the same path on the default branch with its exact feature-ref guard. Require a distinct eligible human reviewer, prevent self-review, restrict the environment to the reviewed feature branch and disable administrative bypass. AI review does not supply that approval.
+Registration is deferred because the integration review found no protected r4c-independent-approval environment. Keep the template outside .github/workflows and verify raw SHA-256 `b1b084e10a2290747304ad53ce612ef53abb3bbfbc450fa829c1bafd5f6e0be9`. Before any separately approved registration at `.github/workflows/core-application.yml` on the default branch, verify the environment protections, template bytes and exact reviewed feature ref. Revalidate the harness guards, YAML and offline checks against the proposed active path. Require a distinct eligible human reviewer, prevent self-review, restrict the environment to the reviewed feature branch and disable administrative bypass. AI review does not supply that approval. Require separate authorization from Suman Pradhan for execution and independent human approval of the exact run and SHA.
 
 ## Offline verification
 
-Run `node --test tools/soroban-core-interop/checks.mjs` from the repository root with the verified payment artifact at `.tmp/SR-005-R1-8a16f78/extracted/payment.wasm`. The workflow uses its own digest-checked rebuild with `SR4C_FIXTURE=build`. The synthetic fixtures use unsigned envelopes and fabricated local history. They never call Docker, start services or sign transactions. See [R4A/B](SOROBAN_RPC_INTEROPERABILITY.md) for the infrastructure assumptions.
+Run `node --test tools/soroban-core-interop/checks.mjs` from the repository root with the verified payment artifact at `.tmp/SR-005-R1-8a16f78/extracted/payment.wasm`. The template specifies its own digest-checked rebuild with `SR4C_FIXTURE=build`. The synthetic fixtures use unsigned envelopes and fabricated local history. They never call Docker, start services or sign transactions. See [R4A/B](SOROBAN_RPC_INTEROPERABILITY.md) for the infrastructure assumptions.
 
 ## Review sequence and future work
 

@@ -457,7 +457,7 @@ Use the [R2 replay instructions](SOROBAN_HOST_INTEROPERABILITY.md#sr-006d-r3) fo
 
 ## SR-006D-R4A/B
 
-Run the separate controlled checks with `node --test tools/soroban-rpc-interop/checks.mjs`. See [private RPC verification](SOROBAN_RPC_INTEROPERABILITY.md) for prerequisites and evidence limits. R1 Linux jobs failed before any completed simulation. R2 remains local.
+Run the separate controlled checks with `node --test tools/soroban-rpc-interop/checks.mjs`. See [private RPC verification](SOROBAN_RPC_INTEROPERABILITY.md) for prerequisites and evidence limits. R1 Linux jobs failed before any completed simulation. The later [R2 run](https://github.com/Sumanpradhan1706/stellar-revive/actions/runs/51604328558) completed private unsigned upload simulation on both protocols.
 
 ### R4A/B-R1 review
 
@@ -465,4 +465,10 @@ Run formatting separately before tests. Repeat the controlled command above, che
 
 ### R4A/B-R2 diagnostics
 
-Use the same controlled command. Verify both protocol fixtures, exact startup forms, terminal errors, no simulation retry, shared deadlines, ledger conflicts, cancellation, bounded history and independent cleanup. Compare both archived R1 records through the read-only failure summary. See [R2 acquisition diagnostics](SOROBAN_RPC_INTEROPERABILITY.md#r2-acquisition-diagnostics). Only a separately approved hosted run can establish actual wire behavior.
+Use the same controlled command. Verify both protocol fixtures, exact startup forms, terminal errors, no simulation retry, shared deadlines, ledger conflicts, cancellation, bounded history and independent cleanup. Compare both archived R1 records through the read-only failure summary. See [R2 acquisition diagnostics](SOROBAN_RPC_INTEROPERABILITY.md#r2-acquisition-diagnostics). The later R2 results cover unsigned upload and a missing-code negative control. Genuine positive RPC creation remains unverified.
+
+## SR-006D integration correction
+
+Run `node --test tools/soroban-core-interop/checks.mjs` to verify [template integrity and registration exclusions](RPC_APPLICATION_PROPOSAL.md) and offline harness controls. No genuine R4C application is authorized. Live deployment remains disabled.
+
+[R5](SOROBAN_HOST_INTEROPERABILITY.md#r5-and-compiled-cli-qualification) passed both native groups with the source wrapper. Local compiled replay passed all eight cases. After building, bind each authenticated report to its run and SHA-256 and use both host and compiled selectors. Require only upload and create for the selected protocol and group. Confirm the wrapper log for each and reject missing or extra passes. A subsequent genuine hosted run is required to qualify the compiled wrapper there.

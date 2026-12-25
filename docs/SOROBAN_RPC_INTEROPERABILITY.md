@@ -1,6 +1,6 @@
 # Private RPC verification (SR-006D-R4A/B)
 
-**R1 failed during infrastructure acquisition on both protocols. R2 has controlled coverage only.** [R3](SOROBAN_HOST_INTEROPERABILITY.md) verified isolated native host execution on both protocols. The [R3 push](https://github.com/Sumanpradhan1706/stellar-revive/actions/runs/51390995102) failed all four released comparisons and passed four experimental previews. Those previews used mocked transport. The independent [RPC workflow](../.github/workflows/rpc-interop.yml) tests only unsigned private upload simulation. See [inputs](RPC_DEPENDENCIES.md), [matrix](RPC_EXPERIMENTS.md) and the [future application proposal](RPC_APPLICATION_PROPOSAL.md).
+**R1 failed during infrastructure acquisition on both protocols. The later [R2 run](https://github.com/Sumanpradhan1706/stellar-revive/actions/runs/51604328558) verified private unsigned upload estimates on both protocols.** [R3](SOROBAN_HOST_INTEROPERABILITY.md) verified isolated native host execution on both protocols. The [R3 push](https://github.com/Sumanpradhan1706/stellar-revive/actions/runs/51390995102) failed all four released comparisons and passed four experimental previews. Those previews used mocked transport. [R5](https://github.com/Sumanpradhan1706/stellar-revive/actions/runs/51635925682) later passed both native comparison groups. Local R5 replay of retained RPC uploads remains controlled. Positive RPC creation is unverified. The independent [RPC workflow](../.github/workflows/rpc-interop.yml) tests only unsigned private upload simulation. See [inputs](RPC_DEPENDENCIES.md), [matrix](RPC_EXPERIMENTS.md) and the [future application proposal](RPC_APPLICATION_PROPOSAL.md).
 
 ## R4A infrastructure and trust
 
@@ -55,7 +55,7 @@ Use an empty private Docker client directory and explicit environment for each p
 
 A historical `sr4-failure-v1` report records only the binding, bounded stage and reason, elapsed time, optional exit code, progress count and separate cleanup outcome. A failed teardown cannot erase the original failure. Step outcomes cover failures before probe initialization. Missing or partial records have no positive interpretation.
 
-Read infrastructure, identity, simulation and Option B independently. The released comparison and Core application remain unverified, creation remains blocked and accepted is always false. No transaction admission, signature validity, public RPC compatibility, settlement or production readiness follows from this experiment.
+Read infrastructure, identity, simulation and Option B independently. In the private RPC reports the production comparison and Core application remain unverified, positive creation is blocked and accepted is false. No transaction admission, signature validity, public RPC compatibility, settlement or production readiness follows from this experiment.
 
 ## R2 acquisition diagnostics
 

@@ -2,7 +2,8 @@ import { failureSummary, verifyFailure } from './evidence.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { URL } from 'node:url';
 import {
   enc,
@@ -666,22 +667,110 @@ test('altered body even with unchanged identifier', () => {
   q.final.body = new x.Transaction({ ...q.final.body, fee: 200 });
   assert.throws(() => authorize(f, pre, 'upload', q, 101));
 });
-test('manual workflow forbids automatic matrix execution', () => {
-  const text = readFileSync(
-    new URL('../../.github/workflows/core-application.yml', import.meta.url),
-    'utf8',
-  );
+const template = new URL(
+  './templates/core-application.yml.txt',
+  import.meta.url,
+);
+const approved =
+  'b1b084e10a2290747304ad53ce612ef53abb3bbfbc450fa829c1bafd5f6e0be9';
+function checkTemplate(bytes) {
+  assert(Buffer.isBuffer(bytes), 'missing R4C template');
+  const text = bytes.toString('utf8');
   assert(!/pull_request|push:|continue-on-error|secrets\./.test(text));
   for (const s of [
     'workflow_dispatch:',
+    "github.repository == 'Sumanpradhan1706/stellar-revive'",
     "github.actor == 'Sumanpradhan1706'",
+    'github.triggering_actor == github.actor',
+    "github.ref == 'refs/heads/feat/sr-006d-soroban-host-interoperability'",
+    "inputs.approval == 'APPLY-TWO-PRIVATE-TRANSACTIONS'",
     'inputs.reviewed_sha == github.sha',
     'contents: read',
     'persist-credentials: false',
     'github.run_attempt == 1',
     'environment: r4c-independent-approval',
   ])
-    assert(text.includes(s));
+    assert(text.includes(s), s);
+  assert.equal(hash(bytes), approved, 'R4C template digest');
+}
+
+const { parse } = createRequire(
+  new URL('../../packages/core/package.json', import.meta.url),
+)('yaml');
+function checkInactive(name, source) {
+  assert(!/^core-application\.ya?ml$/i.test(name), name);
+  // Check R4C identifiers and direct or working-directory calls, while
+  // allowing unrelated dispatch jobs and offline checks.mjs invocations.
+  const text = JSON.stringify(parse(source)).replaceAll('\\\\', '/');
+  assert(
+    !/r4c-independent-approval|APPLY-TWO-PRIVATE-TRANSACTIONS|r4c-private-application|core-application\.ya?ml/i.test(
+      text,
+    ),
+    name,
+  );
+  const commands = text.replace(/soroban-core-interop\/checks\.mjs/g, '');
+  assert(
+    !(/soroban-core-interop/i.test(commands) && /\brun\.mjs\b/i.test(commands)),
+    name,
+  );
+}
+
+test('manual workflow forbids automatic matrix execution', () => {
+  checkTemplate(readFileSync(template));
+  const dir = new URL('../../.github/workflows/', import.meta.url);
+  for (const name of readdirSync(dir).filter((s) => /\.ya?ml$/i.test(s)))
+    checkInactive(
+      name,
+      readFileSync(new URL(encodeURIComponent(name), dir), 'utf8'),
+    );
+});
+
+test('reject missing or byte-modified R4C template', () => {
+  assert.throws(() => checkTemplate(undefined), /missing R4C/);
+  const changed = Buffer.concat([readFileSync(template), Buffer.from('\n')]);
+  assert.throws(() => checkTemplate(changed), /template digest/);
+});
+
+for (const guard of [
+  'environment: r4c-independent-approval',
+  "github.repository == 'Sumanpradhan1706/stellar-revive'",
+  "github.actor == 'Sumanpradhan1706'",
+  'github.triggering_actor == github.actor',
+  'inputs.reviewed_sha == github.sha',
+  'github.run_attempt == 1',
+]) {
+  test('reject removed R4C guard ' + guard, () => {
+    const changed = readFileSync(template, 'utf8').replace(guard, '');
+    assert.throws(() => checkTemplate(Buffer.from(changed)), {
+      message: guard,
+    });
+  });
+}
+
+for (const name of ['core-application.yml', 'core-application.yaml'])
+  test('reject active ' + name, () => {
+    assert.throws(() => checkInactive(name, 'on: workflow_dispatch'));
+  });
+
+test('reject renamed R4C workflow and calls from another job', () => {
+  const manual =
+    'on: workflow_dispatch\njobs:\n  job:\n    runs-on: ubuntu-latest\n    steps:\n';
+  const job = (command) =>
+    checkInactive('other.yaml', manual + '      - run: ' + command);
+  assert.throws(() =>
+    checkInactive('renamed.yml', readFileSync(template, 'utf8')),
+  );
+  assert.throws(() => job('node tools/soroban-core-interop/run.mjs 27'));
+  assert.throws(() =>
+    job(
+      'node run.mjs 30\n        working-directory: tools/soroban-core-interop',
+    ),
+  );
+  job('node --test tools/soroban-core-interop/checks.mjs');
+  job('node tools/soroban-interop/run.mjs');
+  job(
+    'node --test tools/soroban-core-interop/checks.mjs && node tools/soroban-interop/run.mjs',
+  );
 });
 
 test('reject a forged complete summary after serialization', async () => {

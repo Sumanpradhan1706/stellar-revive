@@ -408,10 +408,10 @@ it('rejects a substituted or additional operation with a valid fixture signature
   }
 });
 
+const built = '../../apps/cli/dist/cli.js';
 async function cli(name: string, ...extra: string[]) {
   let out = '',
     err = '';
-  const built = '../../apps/cli/dist/cli.js';
   const entry: typeof runCli =
     process.env.SR_VERIFY_DEPLOYMENT === '1'
       ? (await import(built)).runCli
@@ -429,7 +429,7 @@ async function cli(name: string, ...extra: string[]) {
     ],
     { out: (s) => (out += s), err: (s) => (err += s) },
   );
-  return { status, out, err };
+  return { status, out, err, entry };
 }
 it('rejects duplicate flags, unknown arguments and execution switches without echoing input', async () => {
   for (const args of [
@@ -817,6 +817,13 @@ for (const mode of ['wasm', 'production', 'experimental']) {
       await writeFile(join(root, 'bindings.json'), bindings);
       const first = await cli('plan');
       expect(first.status).toBe(0);
+      if (hostMode && !historical && !replay) {
+        expect(first.entry).toBe((await import(built)).runCli);
+        expect(first.entry).not.toBe(runCli);
+        process.stdout.write(
+          `CLI wrapper=apps/cli/dist/cli.js protocol=${protocol} operation=${operation} group=${mode}\n`,
+        );
+      }
       expect(first).toEqual(await cli('plan'));
       expect(fetch).not.toHaveBeenCalled();
       const clock = vi.spyOn(Date, 'now').mockReturnValue(1000000);

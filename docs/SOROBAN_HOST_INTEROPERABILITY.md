@@ -4,14 +4,14 @@ Live deployment remains disabled. The approved binary is the SR-005-R1 payment m
 
 ## Evidence boundary
 
-| Level | Evidence                                                                             | Local status                             |
-| ----- | ------------------------------------------------------------------------------------ | ---------------------------------------- |
-| A     | Existing synthetic fixtures and bridge mutation tests                                | CONTROLLED                               |
-| B     | Authenticated module, synthetic RPC, disposable signatures and compiled restrictions | CONTROLLED                               |
-| C     | Official host on disposable snapshots, including authorization enforcement           | R2 and R3 verified 27 and 30.            |
-| D     | Core application, sequence and fee effects, transaction result and metadata          | BLOCKED, no isolated Core                |
-| E     | RPC server wire interoperability                                                     | BLOCKED, no isolated RPC or backing Core |
-| F     | Public submission                                                                    | DEFERRED and prohibited                  |
+| Level | Evidence                                                                             | Local status                                  |
+| ----- | ------------------------------------------------------------------------------------ | --------------------------------------------- |
+| A     | Existing synthetic fixtures and bridge mutation tests                                | CONTROLLED                                    |
+| B     | Authenticated module, synthetic RPC, disposable signatures and compiled restrictions | CONTROLLED                                    |
+| C     | Official host on disposable snapshots, including authorization enforcement           | R2, R3 and R5 verified 27 and 30.             |
+| D     | Core application, sequence and fee effects, transaction result and metadata          | DEFERRED, R4C-2 application                   |
+| E     | RPC server wire interoperability                                                     | Private unsigned upload verified on 27 and 30 |
+| F     | Public submission                                                                    | DEFERRED and prohibited                       |
 
 Windows Application Control rejected Cargo-generated build scripts with OS error 4551. Rustfmt, dependency resolution and SDK decoding do not establish execution. The [R1 Linux job](https://github.com/Sumanpradhan1706/stellar-revive/actions/runs/51326139881/job/158561384708) compiled both binaries and reproduced the module. Protocol 27 completed. Protocol 30 stopped during the budget test. R2 completed both host probes and failed production comparisons. See the [resource policy proposal](RESOURCE-POLICY-PROPOSAL.md) for measurements, the budget correction and source references.
 
@@ -99,7 +99,7 @@ Rust captures the actual replay source AccountID, network ID, ledger protocol, h
 
 The envelope carries no network passphrase. The bridge checks the offline Testnet passphrase hash against the host network ID and checks the fixture protocol. Transaction source, sequence, bounds, fee, memo, operation count, absent operation source, envelope type, signatures and prepared data are bridge assertions. The recording-storage host API does not validate transaction envelopes, inclusion fees or external signatures. No public RPC is contacted.
 
-Run the [controlled regressions](../packages/stellar-adapter/host-evidence.test.ts) with `node node_modules/pnpm/bin/pnpm.cjs exec vitest run packages/stellar-adapter/host-evidence.test.ts`. Only the runner creates the fresh run directory and sets the test selector for the genuine comparisons. Each protocol is attempted independently. A failed probe leaves a bounded diagnostic in status.json. Each available protocol has separate production and experimental Vitest reports and SHA-256 binding to the just-emitted bytes. Both probes and four exact passing titles are mandatory. A rejection with unchanged files still fails CI. A missing binary, missing report or skipped comparison fails the job. Earlier build failures remain in the workflow logs.
+Run the [controlled regressions](../packages/stellar-adapter/host-evidence.test.ts) with `node node_modules/pnpm/bin/pnpm.cjs exec vitest run packages/stellar-adapter/host-evidence.test.ts`. Only the runner creates the fresh run directory and sets the test selector for the genuine comparisons. Each protocol is attempted independently. A failed probe leaves a bounded diagnostic in status.json. Each available protocol has separate production and experimental Vitest reports and SHA-256 binding to the just-emitted bytes. Both probes and four exact passing titles per group are mandatory. A rejection with unchanged files still fails CI. A missing binary, missing report or skipped comparison fails the job. Earlier build failures remain in the workflow logs.
 
 ## Core and RPC evidence still required
 
@@ -124,3 +124,9 @@ The runner disables historical selectors, hashes each fresh report, runs separat
 ### R5 replay
 
 For the current production comparison the bridge supplies record, enforce and repeatEnforce in preparation, then independentEnforce at signed preview. It checks the candidate against recording data and the final body against enforcement data. Doubled pricing must reject without rewriting artifacts. R1/R2 rejection fixtures still assemble historical v2 bytes. R3 status files retain their original conclusions. All ledger transport, signatures and CLI filesystem fixtures in these replays remain controlled. A compatible comparison only establishes agreement on those host observations.
+
+## R5 and compiled CLI qualification
+
+[R5 on Linux](https://github.com/Sumanpradhan1706/stellar-revive/actions/runs/51635925682) passed all four production comparisons and all four Option B comparisons using the source CLI wrapper. Earlier rejections remain historical results. Local controlled replay of artifact 17789420444 passed both groups through the built wrapper.
+
+The runner now sets `SR_VERIFY_DEPLOYMENT=1` alongside `SR_HOST_EVIDENCE=1`. Each fresh comparison checks the actual function against `apps/cli/dist/cli.js` and logs its wrapper, protocol, operation and group. Check those eight log entries and both exact result groups on a future approved hosted run. Hosted compiled qualification is pending. Historical replay selectors and status.json retain their previous meanings.

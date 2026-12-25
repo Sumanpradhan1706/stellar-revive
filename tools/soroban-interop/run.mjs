@@ -139,6 +139,7 @@ for (const protocol of protocols) {
             SR_R2_REPLAY: '0',
             SR_OPTION_B: experimental ? '1' : '0',
             SR_HOST_EVIDENCE: '1',
+            SR_VERIFY_DEPLOYMENT: '1',
             SR_HOST_RUN: run,
             SR_HOST_SHA256: result.sha256,
           },

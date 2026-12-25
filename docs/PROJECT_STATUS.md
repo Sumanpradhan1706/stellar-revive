@@ -1,6 +1,6 @@
 # Project status
 
-SR-006D adds [isolated host probes](SOROBAN_HOST_INTEROPERABILITY.md) from PR #8 merge `32b3aa2`. Both Rust graphs resolve. Windows Application Control blocked generated build scripts. R2 verified host execution on protocols 27 and 30. Production preview rejected all four resource differences. R3 verified both hosts on Linux. Four isolated Option B previews passed and all four released previews failed closed. [R4A/B](SOROBAN_RPC_INTEROPERABILITY.md) verified private unsigned RPC upload estimates on both protocols. [R5](DEPLOYMENT_PREPARATION.md#sr-006d-r5) changes local resource selection and preserves exact signed preview. R4C-2 genuine private application remains deferred. Deployment remains disabled.
+SR-006D adds [isolated host probes](SOROBAN_HOST_INTEROPERABILITY.md) from PR #8 merge `32b3aa2`. Both Rust graphs resolve. Windows Application Control blocked generated build scripts. R2 verified host execution on protocols 27 and 30. Production preview rejected all four resource differences. R3 verified both hosts on Linux. Four isolated Option B previews passed and all four released previews failed closed. [R4A/B](SOROBAN_RPC_INTEROPERABILITY.md) verified private unsigned RPC upload estimates on both protocols. [R5](DEPLOYMENT_PREPARATION.md#sr-006d-r5) changes local resource selection and preserves exact signed preview. The R5 native run passed four production and four experimental comparisons with the source CLI wrapper. Compiled CLI replay passed locally under controlled conditions. Hosted compiled verification is pending. Positive RPC creation remains unverified. The [R4C workflow template](RPC_APPLICATION_PROPOSAL.md) is inactive until independent human review is enforced. R4C-2 genuine private application remains deferred. Deployment remains disabled.
 
 SR-006C starts at PR #7 merge `a21bc50`. The [baseline checks](VERIFICATION.md#sr-006c) cover SR-006A/B only.
 
@@ -45,7 +45,7 @@ SR-004B started at `6ac29f0` on `feat/sr-004b-account-creation`. The owner confi
 ## In progress
 
 - SR-004C combines [inspection](ASSETS_AND_TRUSTLINES.md), [ChangeTrust preparation, signature verification and guarded submission](TRUSTLINE_CREATION.md). Controlled verification covers the shared engine. PR #4 merged.
-- [SR-006A/B](DEPLOYMENT_PREPARATION.md) covers payment planning, read-only readiness, simulated preparation and offline verification. PR #7 merged. [SR-006C](DEPLOYMENT_EXECUTION.md) adds preview, controlled execution and reconciliation. Production compatibility, RPC verification and independent review remain outstanding.
+- [SR-006A/B](DEPLOYMENT_PREPARATION.md) covers payment planning, read-only readiness, simulated preparation and offline verification. PR #7 merged. [SR-006C](DEPLOYMENT_EXECUTION.md) adds preview, controlled execution and reconciliation. Positive RPC creation, transaction application and independent integration review remain outstanding.
 
 ## Planned
 
