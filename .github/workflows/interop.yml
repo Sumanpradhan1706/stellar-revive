@@ -1,0 +1,92 @@
+name: Soroban host interoperability
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  interop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      RUSTUP_TOOLCHAIN: 1.92.0
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_BUILD_JOBS: '2'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.15.0
+      - name: Check runner and install locked development dependencies
+        run: |
+          test "$(node -v)" = v24.15.0
+          test "$(pnpm -v)" = 10.34.10
+          pnpm install --frozen-lockfile --prod=false
+          test -f node_modules/pnpm/bin/pnpm.cjs
+          test "$(node node_modules/pnpm/bin/pnpm.cjs -v)" = 10.34.10
+          node node_modules/pnpm/bin/pnpm.cjs build
+          node node_modules/pnpm/bin/pnpm.cjs exec vitest run packages/stellar-adapter/host-evidence.test.ts
+          node --test tools/soroban-interop/results.test.mjs
+      - name: Install pinned Rust toolchain
+        working-directory: contracts
+        run: rustup toolchain install 1.92.0 --profile minimal --component rustfmt,clippy --target wasm32v1-none
+      - name: Verify toolchain version
+        working-directory: contracts
+        run: |
+          rustc --version
+          test "$(rustc --version | cut -d' ' -f2)" = "1.92.0"
+          test "$(cargo --version | cut -d' ' -f2)" = 1.92.0
+          rustup target list --installed | grep -Fx wasm32v1-none
+      - name: Fetch locked Cargo dependencies
+        working-directory: contracts
+        run: cargo fetch --locked
+      - name: Build with checksum-pinned official Stellar CLI
+        working-directory: contracts
+        run: |
+          set -euo pipefail
+          tools="$(mktemp -d)"
+          cd "$tools"
+          curl -fsSL --proto '=https' --proto-redir '=https' https://github.com/stellar/stellar-cli/releases/download/v27.1.0/stellar-cli-27.1.0-x86_64-unknown-linux-gnu.tar.gz -o cli.tar.gz
+          echo "9915fe63753d7154c26bb9e6410cf1d1ff9727a9b378e663c2790ab7a266af94  cli.tar.gz" | sha256sum -c -
+          tar -xzf cli.tar.gz
+          cli="$(find "$tools" -type f -name stellar -print -quit)"
+          test -x "$cli"
+          cd "$GITHUB_WORKSPACE/contracts"
+          "$cli" --version
+          "$cli" contract build --locked
+          wasm=target/wasm32v1-none/release/payment.wasm
+          "$cli" contract info interface --wasm "$wasm" --output json | tee target/interface.json
+      - name: Authenticate rebuilt bytes and prepare locked host workspace
+        run: |
+          set -euo pipefail
+          wasm=contracts/target/wasm32v1-none/release/payment.wasm
+          test "$(wc -c < "$wasm")" -eq 4336
+          echo "a36e8f4899c1259cf994e77bc9cd814db2a6718b487b195f8f477f39a78a625b  $wasm" | sha256sum -c -
+          install -Dm644 "$wasm" .tmp/SR-005-R1-8a16f78/extracted/payment.wasm
+          cd tools/soroban-interop
+          cargo fetch --locked
+          cargo fmt --all --check
+          cargo clippy --workspace --all-targets --frozen -- -D warnings
+          cargo test --workspace --frozen
+          cargo build --workspace --frozen
+      - name: Run independent protocol probes and require four production and four Option B comparisons
+        id: probe
+        timeout-minutes: 10
+        run: node tools/soroban-interop/run.mjs
+      - name: Verify locked inputs
+        if: always()
+        run: git diff --exit-code HEAD -- contracts/Cargo.lock tools/soroban-interop/Cargo.lock pnpm-lock.yaml
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always() && !cancelled() && steps.probe.outputs.run != ''
+        with:
+          name: isolated-host-evidence-${{ steps.probe.outputs.run }}
+          include-hidden-files: true
+          path: |
+            .tmp/soroban-interop/${{ steps.probe.outputs.run }}/status.json
+            .tmp/soroban-interop/${{ steps.probe.outputs.run }}/p27.json
+            .tmp/soroban-interop/${{ steps.probe.outputs.run }}/p30.json
+          if-no-files-found: error
+          retention-days: 7

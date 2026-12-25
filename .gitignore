@@ -16,5 +16,6 @@ coverage/
 *.secret
 .vscode/
 contracts/target/
+tools/soroban-interop/target/
 contracts/**/test_snapshots/
 *.wasm

@@ -1,3 +1,13 @@
+# SR-006D-R1
+
+The Windows default suite passed 605 cases across 20 files, preserving 585 and adding [20 controlled regressions](../packages/stellar-adapter/host-evidence.test.ts). They exercise structured host error attribution and full unsigned request binding. Two runs with missing executables recorded independent failures for both protocols and isolated stale evidence. Frozen Cargo metadata and formatting passed. Application Control error 4551 blocked native builds, tests and Clippy. [Pinned source expectations](SOROBAN_HOST_INTEROPERABILITY.md#r1-failure-attribution) await Linux execution. No real host, Core or RPC result is claimed.
+
+# SR-006D
+
+PR #8 head `e3c6c1c` passed [TypeScript](https://github.com/Sumanpradhan1706/stellar-revive/actions/runs/50889270384) and [payment](https://github.com/Sumanpradhan1706/stellar-revive/actions/runs/50889270487). Merge `32b3aa2` passed [TypeScript](https://github.com/Sumanpradhan1706/stellar-revive/actions/runs/50889843189) and [payment](https://github.com/Sumanpradhan1706/stellar-revive/actions/runs/50889843319). Those eight jobs cover SR-006C.
+
+The local default suite passed 585 tests across 19 files including two new controlled bridge cases. Missing host reports failed all four opt-in comparisons. Frozen Cargo resolution and formatting passed. Windows Application Control error 4551 prevented compilation, Clippy and native tests. See the [isolated host probes](SOROBAN_HOST_INTEROPERABILITY.md) for reproduction and the remaining evidence requirements.
+
 # SR-006C-R1
 
 The Windows default run passed 583 tests across 19 files. It preserves the previous 540 cases and adds 43 controlled regressions. Before correction, an inconsistent balance at one ledger reached the synthetic sender, conflicting transaction metadata produced both terminal outcomes, and a rejected transport could still write a delayed body. The [execution suite](../packages/stellar-adapter/deployment-execution.test.ts) checks these cases, header continuity, source sequence metadata, reservation retention and interruption.
@@ -440,3 +450,25 @@ Health: {"status":"healthy","latestLedger":6199128,"latestLedgerCloseTime":"1797
 ```
 
 Source and SDK inspection used Get-Content, Get-ChildItem and rg. Installed SDK declarations confirmed millisecond timeouts and read methods. A final pattern scan found no Stellar private keys, PEM private keys, GitHub token patterns, signing calls or transaction-submission calls in project sources. Ignore rules were reviewed for secrets, dependencies, generated files and local state. These checks are limited and do not constitute a comprehensive security audit.
+
+## SR-006D-R3
+
+Use the [R2 replay instructions](SOROBAN_HOST_INTEROPERABILITY.md#sr-006d-r3) for eight opt-in tests. The default suite uses synthetic data and needs no downloaded host reports. Keep CLI rejection, experimental preview and Linux probe results separate. Run the independent runner tests with `node --test tools/soroban-interop/results.test.mjs`. Both workspaces must pass frozen metadata and rustfmt. [R3 Linux](https://github.com/Sumanpradhan1706/stellar-revive/actions/runs/51390995102) completed both probes and four experimental comparisons. The released comparison gate failed in all four cases.
+
+## SR-006D-R4A/B
+
+Run the separate controlled checks with `node --test tools/soroban-rpc-interop/checks.mjs`. See [private RPC verification](SOROBAN_RPC_INTEROPERABILITY.md) for prerequisites and evidence limits. R1 Linux jobs failed before any completed simulation. The later [R2 run](https://github.com/Sumanpradhan1706/stellar-revive/actions/runs/51604328558) completed private unsigned upload simulation on both protocols.
+
+### R4A/B-R1 review
+
+Run formatting separately before tests. Repeat the controlled command above, check every harness module with `node --check` and parse the workflow and bootstrap shell without executing them. Review both serialized fixtures, mutation rejections and cleanup failures. Follow the [R1 evidence procedure](SOROBAN_RPC_INTEROPERABILITY.md#r1-evidence-and-failure-handling) for the difference between retained checks and confidential checks. No hosted execution is authorized by this review.
+
+### R4A/B-R2 diagnostics
+
+Use the same controlled command. Verify both protocol fixtures, exact startup forms, terminal errors, no simulation retry, shared deadlines, ledger conflicts, cancellation, bounded history and independent cleanup. Compare both archived R1 records through the read-only failure summary. See [R2 acquisition diagnostics](SOROBAN_RPC_INTEROPERABILITY.md#r2-acquisition-diagnostics). The later R2 results cover unsigned upload and a missing-code negative control. Genuine positive RPC creation remains unverified.
+
+## SR-006D integration correction
+
+Run `node --test tools/soroban-core-interop/checks.mjs` to verify [template integrity and registration exclusions](RPC_APPLICATION_PROPOSAL.md) and offline harness controls. No genuine R4C application is authorized. Live deployment remains disabled.
+
+[R5](SOROBAN_HOST_INTEROPERABILITY.md#r5-and-compiled-cli-qualification) passed both native groups with the source wrapper. Local compiled replay passed all eight cases. After building, bind each authenticated report to its run and SHA-256 and use both host and compiled selectors. Require only upload and create for the selected protocol and group. Confirm the wrapper log for each and reject missing or extra passes. A subsequent genuine hosted run is required to qualify the compiled wrapper there.

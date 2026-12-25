@@ -112,3 +112,21 @@ All local checks passed with 50 deterministic tests. Live Testnet identity and h
 - R1 separates the pinned module's declared environment 27.0 from the reviewed Testnet operation protocols 27 and 30. Require one matching version from source through simulation. Store it in `sr006-prepared-2` and reject the earlier unversioned observation. No migration or inferred protocol.
 - Use canonical account extension counters under CAP-0033. An outer sponsorship descriptor can veto an observation. Its omission cannot establish eligibility. See the [evidence policy](DEPLOYMENT_PREPARATION.md#protocol-and-sponsorship-evidence).
 - Preserve the shared source reservation boundary. No new journal, closure, signing or dispatch route is introduced.
+
+## SR-006D
+
+Pin one matching host and simulator per protocol in the [isolated host probes](SOROBAN_HOST_INTEROPERABILITY.md). Compare recording and enforcing runs on identical snapshots and preserve both estimates. Leave exact resource equality and all approval and terminal policies unchanged. Core application and actual RPC evidence remain separate gates.
+
+## SR-006D-R3
+
+Approve [Option B](RESOURCE-POLICY-PROPOSAL.md#sr-006d-r3) for isolated validation only. Freeze the first enforcement estimate after one identical pre-sign repeat. Keep authorization reconstruction, exact preview equality, fee ceilings, independent signatures, source reservations and terminal evidence rules intact. An experiment cannot authorize a release or change how any existing preparation or journal is interpreted.
+
+## SR-006D-R4A/B
+
+Keep [private RPC simulation](SOROBAN_RPC_INTEROPERABILITY.md) in an independent workflow and test-only directory. Select protocol-specific image digests, verify Core and RPC binaries and start only isolated services with a synthetic genesis source. Never invoke the transaction-based settings upgrade. Require unchanged client ceilings, explicit enforcement, independent unsigned reconstruction and current-run evidence. Block positive creation pending an authorized active-code fixture. Production gates, reservation behavior and schemas remain unchanged. [R4C](RPC_APPLICATION_PROPOSAL.md) requires separate authorization.
+
+## SR-006D-R5 enforcement-based unsigned preparation
+
+Adopt the bounded resource selection rule from R3 for [new preparations](DEPLOYMENT_PREPARATION.md#sr-006d-r5). Native recording underestimated instructions for both operations on both protocols. Private RPC upload estimates also changed price. Discovery supplies the exact authorization tree. The first enforcement supplies final limits. A second enforcement on the independently reconstructed body must agree exactly. Preserve all semantic checks and reject drift at signed preview. Store a distinct version so historical bytes retain their original meaning. The prototype stays test-only.
+
+This decision covers local preparation and verification. Both production dispatch blocks remain mandatory. R4C-2 genuine private application remains deferred. No admission, accounting or deployment conclusion follows.

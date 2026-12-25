@@ -77,6 +77,7 @@ async function execute(mode: Mode, file: string, o: Options) {
       operation: record.operation,
       verified: true,
       hash: record.hash,
+      version: record.version,
       execution: false,
     };
   }
@@ -113,7 +114,7 @@ async function execute(mode: Mode, file: string, o: Options) {
       observation.instance === 'missing',
   );
   const input = {
-    version: 'sr006-prepared-2',
+    version: 'sr006-prepared-3',
     operation,
     intent,
     source,
@@ -131,6 +132,7 @@ async function execute(mode: Mode, file: string, o: Options) {
   return {
     operation,
     hash: artifact.hash,
+    version: artifact.version,
     digest: artifactDigest(text),
     maxTime: artifact.maxTime,
     ledger: source.ledger,

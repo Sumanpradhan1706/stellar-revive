@@ -84,6 +84,8 @@ After building the CLI and placing the release WASM as described in the sample g
 node apps/cli/dist/index.js inspect-artifact examples/payment-demo/revive.yaml --contract payment --json
 ```
 
+SR-006D adds [isolated host probes](docs/SOROBAN_HOST_INTEROPERABILITY.md) for protocols 27 and 30. R3 rejected all four production previews. R5 passed all four production and four experimental comparisons. [Private RPC verification](docs/SOROBAN_RPC_INTEROPERABILITY.md) confirmed unsigned upload estimates on both protocols. Positive RPC creation remains unverified and live deployment remains disabled.
+
 ## Blueprint version 1
 
 See [the minimal example](examples/minimal/revive.yaml). Required fields are `version: 1`, `project`, `network: testnet`, and `accounts` (1–100 entries). Names are 1–63 lowercase letters/digits separated by single hyphens, beginning with a letter. Account names must be unique. Unknown fields, private-key fields, duplicate YAML keys, multiple documents, aliases and explicit tags are rejected. Files are limited to 64 KiB.
