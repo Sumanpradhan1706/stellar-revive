@@ -18,7 +18,7 @@ type Options = {
 
 // Keep the portable logical ID alphabet. Never put raw syntax, control
 // characters or workflow commands into a table, heading or log line.
-function cell(value: string) {
+export function cell(value: string) {
   return value.replace(/::+|[^a-zA-Z0-9 :-]/gu, (token) =>
     Array.from(
       token,

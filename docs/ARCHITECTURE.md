@@ -1,5 +1,7 @@
 # Architecture
 
+Core owns [recovery sessions](RECOVERY_LIFECYCLE.md), planner-ordered transitions and independent verification. The CLI reads protected checkpoints and renders bounded reports. Only the example mutates an in-memory market. The adapter supplies public identity validators.
+
 ## SR-008 offline CI
 
 Core's `assessEnvironment` consumes the SR-007 recovery plan and its validated comparison once, checks health on both sides and projects resource findings into a versioned report. The CLI uses the existing protected reader and imports with only the adapter's public address validators. It renders the whole bounded report before writing stdout. No live inspector, transaction service, journal or clock enters this decision. The [example](CI_INTEGRATION.md) shares deterministic synthetic observations with SR-007.

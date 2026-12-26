@@ -1,5 +1,7 @@
 # Offline environment checks in CI
 
+For three observations, [recover-verify](RECOVERY_LIFECYCLE.md) preserves the strict baseline assessment alongside functional objectives. It has no advisory exit override.
+
 Use `ci-check` to ask whether two public Testnet checkpoints justify continuing a build. It compares recorded evidence without a wallet, live access or a recovery executor. Use strict mode for a gate and advisory mode to publish findings while other checks continue.
 
 ## Run a synthetic review

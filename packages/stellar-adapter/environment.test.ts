@@ -2,7 +2,10 @@ import { describe, it, expect } from 'vitest';
 import { createHash } from 'node:crypto';
 import { StrKey } from '@stellar/stellar-sdk';
 import { accountInspector } from './src/index.js';
+import { syntheticCursor } from '../core/src/recovery-session.js';
 import {
+  beginRecovery,
+  verifyRecovery,
   assessEnvironment,
   captureCheckpoint,
   parseCheckpoint,
@@ -138,6 +141,217 @@ async function snapshot(o: Options = {}) {
   );
 }
 const parse = (text: string) => parseCheckpoint(text, accountInspector);
+
+describe('SR009 post verification', () => {
+  it('distinguishes an existing unauthorized line from issuer approval and blocks the contract', async () => {
+    const a = await snapshot(),
+      b = await snapshot({ ledger: 13, missing: 'line' });
+    const c = await snapshot({
+      ledger: 14,
+      overrides: {
+        trustlines: async (_, qs) =>
+          new Map(
+            qs.map((q) => [
+              q.id,
+              {
+                ...q,
+                state: 'present' as const,
+                ledger: 14,
+                flags: 0,
+                balance: '0',
+                limit: '10',
+                buyingLiabilities: '0',
+                sellingLiabilities: '0',
+                lastModifiedLedgerSeq: 14,
+                sponsorship: 'unavailable' as const,
+              },
+            ]),
+          ),
+      },
+    });
+    const r = verifyRecovery(beginRecovery(a, b), c);
+    expect(r.resources.find((x) => x.type === 'trustline')?.result).toBe(
+      'requires-review',
+    );
+    expect(r.resources.find((x) => x.type === 'contract')?.blockedBy).toContain(
+      'trustline:buyer:coin',
+    );
+    expect(r.exitCode).toBe(2);
+  });
+  it('rejects a changed identity during a pending effect', async () => {
+    const a = await snapshot(),
+      b = await snapshot({ ledger: 13, missing: key(2) }),
+      cursor = syntheticCursor(a, b);
+    while (cursor.next()?.state === 'no-action')
+      cursor.advance(cursor.next()!, 'observe', b);
+    expect(cursor.next()?.state).toBe('pending');
+    const other = await snapshot({ ledger: 14, issuer: key(4) });
+    expect(() => cursor.advance(cursor.next()!, 'simulate', other)).toThrow();
+  });
+});
+describe('SR009 lifecycle', () => {
+  it('rejects unregistered roots in all positions and fabricated sessions', async () => {
+    const a = await snapshot(),
+      session = beginRecovery(a, a);
+    for (const copy of [
+      { ...a },
+      structuredClone(a),
+      JSON.parse(JSON.stringify(a)),
+    ]) {
+      expect(() => beginRecovery(copy, a)).toThrow();
+      expect(() => beginRecovery(a, copy)).toThrow();
+      expect(() => verifyRecovery(session, copy)).toThrow();
+    }
+    expect(() => verifyRecovery({ ...session }, a)).toThrow();
+    expect(() =>
+      verifyRecovery(JSON.parse(JSON.stringify(session)), a),
+    ).toThrow();
+  });
+  it('binds the mode and checkpoint pair deterministically without mutable aliases', async () => {
+    const a = await snapshot(),
+      b = await snapshot({ ledger: 13, missing: 'line' }),
+      serialized = JSON.stringify(a);
+    const s = beginRecovery(a, b);
+    expect(s.id).toMatch(/^[a-f0-9]{64}$/);
+    expect(s.id).toBe(beginRecovery(parse(serialized), b).id);
+    expect(s.id).not.toBe(beginRecovery(a, a).id);
+    expect(() => s.steps[0]!.dependencies.push('forged')).toThrow();
+    expect(() => Object.assign(a.resources[0]!, { complete: false })).toThrow();
+    const r = verifyRecovery(s, b);
+    expect(() => Object.assign(r.resources[0]!, { review: false })).toThrow();
+    expect(JSON.stringify(r)).toBe(JSON.stringify(verifyRecovery(s, b)));
+    expect(JSON.stringify(a)).toBe(serialized);
+    expect(JSON.stringify(r)).not.toContain(key(1));
+  });
+  it('rejects changes in plan or project, ledger regression and contradictory post evidence', async () => {
+    const a = await snapshot(),
+      b = await snapshot({ ledger: 13 }),
+      bad = await snapshot({ ledger: 13, balance: '1' });
+    for (const plan of [
+      { ...blueprint, project: 'other' },
+      {
+        ...blueprint,
+        assets: [{ name: 'coin', issuer: 'issuer', code: 'EUR' }],
+      },
+    ]) {
+      const alt = await snapshot({ plan });
+      expect(() => beginRecovery(a, alt)).toThrow();
+    }
+    expect(() => verifyRecovery(beginRecovery(a, b), bad)).toThrow();
+    expect(() => verifyRecovery(beginRecovery(a, b), a)).toThrow();
+  });
+  it('enforces ordered one-use tickets and rejects invented events and completion', async () => {
+    const a = await snapshot(),
+      cursor = syntheticCursor(a, a),
+      first = cursor.next()!;
+    expect(() => cursor.finish(a)).toThrow();
+    expect(() => cursor.advance({ ...first }, 'observe', a)).toThrow();
+    expect(() =>
+      cursor.advance(first, 'verified-synthetic' as never, a),
+    ).toThrow();
+    expect(() => cursor.advance(first, 'simulate', a)).toThrow();
+    cursor.advance(first, 'observe', a);
+    expect(() => cursor.advance(first, 'observe', a)).toThrow();
+    while (cursor.next()) cursor.advance(cursor.next()!, 'observe', a);
+    expect(cursor.finish(a)).toMatchObject({
+      exitCode: 0,
+      simulation: 'verified-synthetic',
+    });
+    expect(() => cursor.finish(a)).toThrow();
+  });
+  it.each(['fail', 'interrupt'] as const)(
+    'preserves %s even if later observations look healthy',
+    async (event) => {
+      const a = await snapshot(),
+        b = await snapshot({ ledger: 13, missing: key(2) }),
+        c = syntheticCursor(a, b);
+      while (c.next()) {
+        const t = c.next()!;
+        if (t.state === 'pending')
+          expect(() => c.advance(t, 'observe', b)).toThrow();
+        c.advance(t, t.state === 'pending' ? event : 'observe', b);
+      }
+      const r = c.finish(await snapshot({ ledger: 14 }));
+      expect(r.exitCode).toBe(2);
+      expect(r.simulation).toBe(event === 'fail' ? 'failed' : 'interrupted');
+      expect(r.resources.find((x) => x.type === 'contract')?.result).toBe(
+        'blocked',
+      );
+    },
+  );
+  it('cannot claim a simulated effect while the account is still absent', async () => {
+    const a = await snapshot(),
+      b = await snapshot({ ledger: 13, missing: key(1) }),
+      c = syntheticCursor(a, b);
+    while (c.next()) {
+      const t = c.next()!;
+      c.advance(t, t.state === 'pending' ? 'simulate' : 'observe', b);
+    }
+    expect(c.finish(b)).toMatchObject({ simulation: 'failed', exitCode: 2 });
+  });
+  it.each([
+    ['code', 'review-wasm-upload'],
+    ['instance', 'review-contract-creation'],
+    ['line', 'review-trustline'],
+  ])('separates missing %s from other actions', async (missing, action) => {
+    const a = await snapshot(),
+      b = await snapshot({ ledger: 13, missing });
+    const s = beginRecovery(a, b);
+    expect(s.steps.some((x) => x.action === action)).toBe(true);
+    expect(verifyRecovery(s, b).counts.failed).toBe(1);
+  });
+  it('distinguishes existence from exact monetary and sequence equivalence', async () => {
+    const a = await snapshot(),
+      b = await snapshot({ ledger: 13, missing: key(1) }),
+      c = await snapshot({ ledger: 14, balance: '2', sequence: '1' });
+    const r = verifyRecovery(beginRecovery(a, b), c);
+    expect(r).toMatchObject({
+      objectivesMet: true,
+      exitCode: 2,
+      strictStatus: 'attention-required',
+    });
+    expect(r.resources.find((x) => x.id === 'account:buyer')?.post.reason).toBe(
+      'balance-and-sequence-changed',
+    );
+  });
+  it('keeps identical missing resources unverifiable', async () => {
+    const b = await snapshot({ missing: 'line' });
+    expect(
+      verifyRecovery(beginRecovery(b, b), b).resources.find(
+        (x) => x.type === 'trustline',
+      )?.result,
+    ).toBe('unverifiable');
+  });
+  it('reports unsupported executables and post-state regressions independently', async () => {
+    const a = await snapshot(),
+      s = beginRecovery(a, a);
+    const r = verifyRecovery(
+      s,
+      await snapshot({ ledger: 13, unsupported: true }),
+    );
+    expect(r.resources.find((x) => x.type === 'contract')).toMatchObject({
+      result: 'unsupported',
+      newFinding: true,
+    });
+    expect(
+      verifyRecovery(s, await snapshot({ ledger: 13, missing: 'code' }))
+        .exitCode,
+    ).toBe(2);
+  });
+  it('retains review for an intervening conflicting identity', async () => {
+    const a = await snapshot(),
+      b = await snapshot({ issuer: key(4) });
+    const r = verifyRecovery(beginRecovery(a, b), a);
+    expect(r.strictStatus).toBe('healthy');
+    expect(r.exitCode).toBe(2);
+    expect(r.resources.some((x) => x.identityReview)).toBe(true);
+  });
+  it('requires review of missing observations even if final evidence is complete', async () => {
+    const a = await snapshot(),
+      b = await snapshot({ overrides: { lookup: async () => new Map() } });
+    expect(verifyRecovery(beginRecovery(a, b), a).exitCode).toBe(2);
+  });
+});
 describe('SR008 Core', () => {
   it('fails closed on incompatible projects and excess samples before assessment', async () => {
     const a = await snapshot();

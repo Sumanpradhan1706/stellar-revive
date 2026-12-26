@@ -1,5 +1,7 @@
 # StellarRevive
 
+Try the [offline recovery lifecycle](docs/RECOVERY_LIFECYCLE.md) after building with `node examples/recovery-lifecycle/demo.mjs multi`. Use `recover-verify` to compare baseline, disrupted and final checkpoints without executing actions.
+
 **Reset the network, not your progress.**
 
 StellarRevive is an Apache-2.0 project owned by Suman Pradhan. Its intended direction is declarative blockchain environment provisioning, deployment, testing and recovery, starting with Stellar and Soroban.
