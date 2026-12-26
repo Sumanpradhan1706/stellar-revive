@@ -1,5 +1,9 @@
 # Architecture
 
+## SR-008 offline CI
+
+Core's `assessEnvironment` consumes the SR-007 recovery plan and its validated comparison once, checks health on both sides and projects resource findings into a versioned report. The CLI uses the existing protected reader and imports with only the adapter's public address validators. It renders the whole bounded report before writing stdout. No live inspector, transaction service, journal or clock enters this decision. The [example](CI_INTEGRATION.md) shares deterministic synthetic observations with SR-007.
+
 ## SR-007 public observations
 
 The CLI owns bounded reads, no-replacement checkpoint publication and rendering. The adapter supplies a per-capture inspector that records public sequence and protocol metadata through existing Testnet reads. Core shares observation collection with `inspect`, rebuilds the version-one plan and reconciles typed evidence on both capture and import. Comparison walks the new dependency order then prior removals. Planning consumes the same comparison without a signer, dispatch callback, journal or reservation service. The [offline example](ENVIRONMENT_RECOVERY.md) supplies synthetic observations outside the CLI.

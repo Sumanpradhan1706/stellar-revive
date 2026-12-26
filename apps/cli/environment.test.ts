@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { lstatSync, realpathSync, renameSync, rmSync } from 'node:fs';
 import {
@@ -19,6 +19,8 @@ import { it, expect, vi, beforeEach, afterEach, describe } from 'vitest';
 import { accountInspector } from '@stellar-revive/stellar-adapter';
 import type { AccountInspector } from '@stellar-revive/core';
 import { runCli } from './src/cli.js';
+import { renderCi } from './src/ci.js';
+import type { CiReport } from '@stellar-revive/core';
 import {
   checkpointWriter,
   readCheckpointFile,
@@ -187,6 +189,226 @@ describe('environment CLI', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+  describe('SR008 CLI', () => {
+    const check = ['ci-check', ...offline.slice(0, -1)];
+    it('rejects invalid representations without disclosing arguments or emitting reports', async () => {
+      expect((await run(['ci-check', '--help'])).stdout).toContain('--policy');
+      expect((await run(capture)).code).toBe(0);
+      for (const args of [
+        ['ci-check'],
+        ['ci-check', '--current', out],
+        ['ci-check', '--checkpoint', out],
+        ...[
+          ['--policy', 'private'],
+          ['--format=private'],
+          ['--checkpoint=' + out],
+          ['--current', out],
+          ['--format', 'markdown', '--format=json'],
+          ['--policy', 'strict', '--policy=advisory'],
+          ['--policy='],
+          ['--private', '--help'],
+          ['--version'],
+          ['--json'],
+          ['private'],
+          ['--'],
+        ].map((tail) => [...check, ...tail]),
+      ]) {
+        const r = await run(args);
+        expect(r).toMatchObject({ code: 1, stdout: '' });
+        expect(r.stderr).not.toMatch(/private|revive-checkpoints/);
+      }
+    });
+    it('renders stable bounded formats offline without contacting the adapter or changing files', async () => {
+      const initial = await run(capture);
+      expect(initial.code).toBe(0);
+      const deny = vi.fn(async () => {
+        throw Error('network');
+      });
+      const spies = (['lookup', 'trustlines', 'contract'] as const).map((k) =>
+        vi.spyOn(accountInspector, k).mockImplementation(deny),
+      );
+      try {
+        for (const format of ['text', 'json', 'markdown']) {
+          const args = [...check, '--format', format];
+          const r = await run(args, { ...reader, lookup: deny });
+          expect(r).toMatchObject({ code: 0, stderr: '' });
+          expect(await run(args)).toEqual(r);
+          expect(r.stdout).not.toContain(address);
+          expect(r.stdout).toContain('healthy');
+          if (format === 'text') expect(await run(check)).toEqual(r);
+          if (format === 'json')
+            expect(JSON.parse(r.stdout)).toMatchObject({
+              version: 'sr008-ci-report-1',
+              exitCode: 0,
+              policy: 'strict',
+              counts: { total: 1, attention: 0 },
+            });
+        }
+        expect(deny).not.toHaveBeenCalled();
+        expect(fetch).not.toHaveBeenCalled();
+        expect(await readdir(dir)).toEqual(['before.json']);
+        expect(await readFile(out, 'utf8')).toBe(initial.stdout);
+      } finally {
+        for (const spy of spies) spy.mockRestore();
+      }
+    }, 15000);
+    it('escapes hostile display strings and bounds output before printing', async () => {
+      expect((await run(capture)).code).toBe(0);
+      const report: CiReport = JSON.parse(
+        (await run([...check, '--format=json'])).stdout,
+      );
+      const hostile =
+        'x|y\r\n::warning:: #123 @team <a> [link](https://bad) \u001b\u202e';
+      const row = report.resources[0]!;
+      const output = renderCi(
+        {
+          ...report,
+          project: hostile,
+          resources: [{ ...row, reason: hostile, blockedBy: [hostile] }],
+        },
+        'markdown',
+      );
+      expect(output).not.toMatch(/\r|::|@|#123|<|\[|https:\/\/|\u202e/);
+      expect(output).not.toContain('\u001b');
+      expect(
+        output
+          .split('\n')
+          .find((l) => l.startsWith('account:'))
+          ?.split('|'),
+      ).toHaveLength(7);
+      expect(output).toContain('U+7C');
+      expect(() =>
+        renderCi({ ...report, project: 'x'.repeat(1024 * 1024) }, 'json'),
+      ).toThrow('too large');
+    });
+    it('returns attention for missing evidence with distinct policy exits', async () => {
+      expect(
+        (await run(capture, { ...reader, lookup: async () => new Map() })).code,
+      ).toBe(2);
+      for (const policy of ['strict', 'advisory']) {
+        const r = await run([...check, '--format=json', '--policy', policy]);
+        expect(r.code).toBe(policy === 'strict' ? 2 : 0);
+        expect(JSON.parse(r.stdout)).toMatchObject({
+          status: 'attention-required',
+          current: { complete: false },
+          exitCode: r.code,
+        });
+      }
+    });
+    it('rejects bad digests and rehashed contradictions on either side, including advisory', async () => {
+      const saved = await run(capture);
+      expect(saved.code).toBe(0);
+      const doc = JSON.parse(saved.stdout);
+      const invalid = dir + '/invalid.json';
+      const wrong = JSON.stringify({ ...doc, digest: '0'.repeat(64) });
+      delete doc.digest;
+      doc.resources[0].state = 'absent';
+      doc.digest = createHash('sha256')
+        .update(JSON.stringify(doc))
+        .digest('hex');
+      for (const bytes of [
+        wrong,
+        JSON.stringify(doc),
+        '{ "secret":',
+        Buffer.alloc(1024 * 1024 + 1),
+      ]) {
+        await writeFile(invalid, bytes);
+        for (const [a, b] of [
+          [invalid, out],
+          [out, invalid],
+        ] as const) {
+          const result = await run([
+            'ci-check',
+            '--checkpoint',
+            a,
+            '--current',
+            b,
+            '--policy=advisory',
+            '--format=json',
+          ]);
+          expect(result).toMatchObject({ code: 1, stdout: '' });
+          expect(result.stderr).not.toMatch(/secret|invalid.json/);
+        }
+      }
+    }, 15000);
+    it('refuses traversal, hard links and unignored input files', async () => {
+      expect((await run(capture)).code).toBe(0);
+      for (const path of ['../before.json', 'b.yaml']) {
+        expect(
+          (await run(['ci-check', '--checkpoint', path, '--current', out]))
+            .code,
+        ).toBe(1);
+      }
+      await link(out, 'copy');
+      expect((await run(check)).code).toBe(1);
+      await rm('copy');
+      await writeFile('.gitignore', '');
+      expect((await run(check)).code).toBe(1);
+    });
+    it('uses the compiled offline path with network and submission transports denied', async () => {
+      expect((await run(capture)).code).toBe(0);
+      // A network attempt must fail the child even if application code catches it.
+      const guard =
+        "import net from 'node:net'; const denied=()=>process.exit(91); globalThis.fetch=denied; net.Socket.prototype.connect=denied;";
+      const result = spawnSync(
+        process.execPath,
+        [
+          '--import',
+          'data:text/javascript,' + encodeURIComponent(guard),
+          join(home, 'apps/cli/dist/index.js'),
+          ...check,
+          '--format=json',
+        ],
+        { encoding: 'utf8', timeout: 15000 },
+      );
+      expect(result.status).toBe(0);
+      expect(JSON.parse(result.stdout)).toMatchObject({
+        executable: false,
+        submissionHistory: 'unchecked',
+      });
+      expect(await readdir(dir)).toEqual(['before.json']);
+    }, 20000);
+    it('propagates compiled policy exits and cleans disposable fixtures on validation failure', async () => {
+      const temporary = await mkdtemp(join(root, 'demo-'));
+      for (const [name, policy, status] of [
+        ['missing-holder', 'strict', 2],
+        ['missing-holder', 'advisory', 0],
+        ['invalid', 'advisory', 1],
+      ] as const) {
+        const result = spawnSync(
+          process.execPath,
+          [
+            join(home, 'examples/ci/demo.mjs'),
+            '--report',
+            name,
+            policy,
+            'json',
+          ],
+          {
+            env: {
+              ...process.env,
+              TMP: temporary,
+              TEMP: temporary,
+              TMPDIR: temporary,
+            },
+            encoding: 'utf8',
+            timeout: 25000,
+          },
+        );
+        expect(result.status).toBe(status);
+        if (status === 1) expect(result.stdout).toBe('');
+        else
+          expect(JSON.parse(result.stdout)).toMatchObject({
+            status: 'attention-required',
+            exitCode: status,
+            executable: false,
+          });
+        expect(
+          (await readdir(temporary)).filter((n) => n.startsWith('revive-ci-')),
+        ).toEqual([]);
+      }
+    }, 90000);
   });
   it('R3 qualifies the original workspace separately from canonical entry', async () => {
     const active = fixture!;

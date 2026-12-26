@@ -1,5 +1,9 @@
 # Decisions
 
+## SR-008 pipeline decisions
+
+Keep evidence status independent of the pipeline decision. Strict is the default. Advisory permits attention but cannot suppress validation or operational errors. An unchanged resource still needs positive evidence in both checkpoints. Use the established comparison and recovery rules through the planner. Expose only selected logical fields in [CI reports](CI_INTEGRATION.md), keep fixtures outside production code and keep the example outside workflow discovery.
+
 ## SR-007A/B/C public checkpoints
 
 The owner approved the public, read-only subset of checkpoints for SR-007. The earlier SR-009 deferral still applies to full recovery. Preserve blueprint version 1. Version the evidence separately and rebuild the expected plan, observations and derived summaries on import. Use exact decimal strings and retain per-read ledger heights. Keep the integrity checksum separate from authentication. Require independent review of identities, archives and uncertain submissions. No inference of reset, ownership, transaction outcome or authorization follows from these observations.

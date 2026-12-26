@@ -19,6 +19,7 @@ export {
   type PublicSample,
 } from './checkpoint.js';
 export * from './recovery.js';
+export * from './ci.js';
 import { parseDocument, visit, isAlias } from 'yaml';
 import { BlueprintError } from './schema.js';
 import { prepareBlueprint } from './planner.js';
