@@ -1,5 +1,9 @@
 # Decisions
 
+## SR-010 stage 1
+
+Use [Vite and React](DASHBOARD.md) for this static viewer. A server framework is unnecessary. Keep the authoritative planner, checkpoint registration and recovery decisions in Node. Project validated synthetic fixtures at build time to avoid browser filesystem or crypto polyfills. No active workflow change.
+
 ## SR-009 evidence and effects
 
 Keep session identity process-local through a private registry and expose no session import. Require one blueprint across three observations. Keep functional evidence and strict CI separate so a reprovisioned account can exist while sequence drift still requires review. Only synthetic examples apply effects. See [lifecycle](RECOVERY_LIFECYCLE.md).

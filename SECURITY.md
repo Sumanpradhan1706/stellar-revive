@@ -1,5 +1,7 @@
 # Security
 
+The [dashboard](docs/DASHBOARD.md) is a loopback-only synthetic viewer. Do not expose development servers, replace fixtures with owner files or treat a green summary as permission to write. No browser wallet, upload, transport or transaction capability is provided.
+
 `recover-verify` reads three protected public checkpoints offline. Validate provenance separately. Session IDs and synthetic successes grant no authority. The [simulation](docs/RECOVERY_LIFECYCLE.md) uses fixed in-memory fixtures only.
 
 ## Environment reports

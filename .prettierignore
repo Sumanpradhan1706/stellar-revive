@@ -1,4 +1,5 @@
 node_modules
+apps/dashboard/.generated
 .tools
 dist
 coverage

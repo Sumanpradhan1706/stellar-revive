@@ -1,5 +1,7 @@
 # StellarRevive
 
+Open the [visual recovery dashboard](docs/DASHBOARD.md) to explore synthetic Testnet resources, compare findings and trace blockers. After a workspace build, run `node node_modules/pnpm/bin/pnpm.cjs --filter @stellar-revive/dashboard dev`.
+
 Try the [offline recovery lifecycle](docs/RECOVERY_LIFECYCLE.md) after building with `node examples/recovery-lifecycle/demo.mjs multi`. Use `recover-verify` to compare baseline, disrupted and final checkpoints without executing actions.
 
 **Reset the network, not your progress.**
@@ -8,7 +10,7 @@ StellarRevive is an Apache-2.0 project owned by Suman Pradhan. Its intended dire
 
 StellarRevive validates and orders accounts, classic assets, trustlines and contract definitions offline. `inspect` reads Testnet accounts and [classic trustlines](docs/ASSETS_AND_TRUSTLINES.md), resolves asset identities and reports advisory recommendations. `doctor` checks Testnet connectivity. The [single-account command](docs/ACCOUNT_PROVISIONING.md) defaults to preview and requires explicit authorization for Testnet funding.
 
-On December 14, 2026, the owner [verified SR-003B on Stellar Testnet](docs/VERIFICATION.md#owner-verification-on-december-14-2026). One funding request was acknowledged. A later ledger showed the account present, and a second authorized execution sent zero additional requests. The owner confirmed both hosted checks passed and PR #1 merged. General execution, local networks, automatic recovery and a dashboard remain planned. Mainnet is prohibited.
+On December 14, 2026, the owner [verified SR-003B on Stellar Testnet](docs/VERIFICATION.md#owner-verification-on-december-14-2026). One funding request was acknowledged. A later ledger showed the account present, and a second authorized execution sent zero additional requests. The owner confirmed both hosted checks passed and PR #1 merged. General execution, local networks, automatic recovery and live dashboard integration remain planned. Mainnet is prohibited.
 
 SR-004A adds [unsigned Testnet CreateAccount preparation and offline signature verification](docs/TRANSACTION_SIGNING.md). The owner confirmed all six hosted checks passed and PR #2 merged at `6ac29f0`.
 
