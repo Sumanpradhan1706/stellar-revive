@@ -1,6 +1,8 @@
 # Project status
 
-SR-009A/B/C/D adds [offline recovery verification and synthetic simulation](RECOVERY_LIFECYCLE.md) locally for review. PR #11 merged SR-008 at `c5f52b2`. Five PR jobs and five main push jobs passed. Live recovery and dashboard work remain deferred.
+SR-010A/B/C introduces the [visual recovery dashboard](DASHBOARD.md) locally for review. PR #12 merged SR-009 at `4db349a`. All five PR jobs and five main jobs passed. These results cover the baseline. Live recovery remains deferred.
+
+SR-009A/B/C/D added [offline recovery verification and synthetic simulation](RECOVERY_LIFECYCLE.md). PR #11 merged SR-008 at `c5f52b2`. Five PR jobs and five main push jobs passed. Live recovery remains deferred.
 
 SR-008A/B/C/D added [offline CI reporting](CI_INTEGRATION.md). The workflow example is inactive. PR #10 merged SR-007 at `6bbecc8`. Five PR jobs and five main push jobs succeeded. Earlier Windows runs failed five fixture cases before R3 qualified canonical temporary workspaces. Short aliases reproduced those failures locally. The historical runner paths remain unknown.
 
@@ -56,7 +58,7 @@ SR-004B started at `6ac29f0` on `feat/sr-004b-account-creation`. The owner confi
 ## Planned
 
 - A future live demonstration requires a separate owner decision and fresh evidence. Reset recovery remains planned.
-- Local networks, recovery, enabling live guarded Soroban deployment and a dashboard remain planned.
+- Local networks, recovery, enabling live guarded Soroban deployment and live dashboard integration remain planned.
 
 ## Blocked
 

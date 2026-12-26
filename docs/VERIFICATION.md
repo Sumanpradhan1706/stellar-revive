@@ -1,5 +1,9 @@
 # Offline verification
 
+## SR-010 dashboard
+
+Follow [the dashboard verification steps](DASHBOARD.md#verification) for parity, interaction and browser checks. The synthetic viewer adds no live qualification.
+
 ## SR-009 local lifecycle checks
 
 After building, run `node node_modules/pnpm/bin/pnpm.cjs exec vitest run apps/cli/environment.test.ts packages/stellar-adapter/environment.test.ts -t SR009` and `node examples/recovery-lifecycle/demo.mjs`. Check [multi and false-success](RECOVERY_LIFECYCLE.md) for six synthetic objectives with strict attention and a rejected apparent success respectively. SR-008 subsequently passed the five PR #11 jobs and five merged-main jobs. The example workflow remains inactive.

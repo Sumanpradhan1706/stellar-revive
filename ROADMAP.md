@@ -15,6 +15,7 @@ The target is a functional MVP over 14 days, followed by at least two years of g
 11. SR-007A/B/C adds [public checkpoints, drift detection and advisory recovery plans](docs/ENVIRONMENT_RECOVERY.md). Full restoration, execution and reset detection remain deferred.
 12. SR-008A/B/C/D adds [offline CI assessment, reporting, an inactive workflow example and a synthetic demo](docs/CI_INTEGRATION.md). Hosted adoption requires separate review.
 13. SR-009A/B/C/D covers [synthetic recovery and offline verification](docs/RECOVERY_LIFECYCLE.md). Live qualification remains deferred.
-14. Longer term goals include optional deployment attestations and additional chain adapters.
+14. SR-010A/B/C adds a [local visual dashboard](docs/DASHBOARD.md) for synthetic environment summaries, resource inspection and dependency exploration. Further stages require separate approval.
+15. Longer term goals include optional deployment attestations and additional chain adapters.
 
 Mainnet and production deployment remain outside the current scope. Dates and future architecture require owner review.

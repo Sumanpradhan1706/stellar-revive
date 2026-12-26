@@ -1,5 +1,9 @@
 # Architecture
 
+## SR-010 visual boundary
+
+[apps/dashboard](DASHBOARD.md) is a private workspace. A Node build step obtains public summaries from Core and synthetic readers. React renders bundled data with local interaction state. Browser modules never import Core, CLI or the Stellar adapter.
+
 Core owns [recovery sessions](RECOVERY_LIFECYCLE.md), planner-ordered transitions and independent verification. The CLI reads protected checkpoints and renders bounded reports. Only the example mutates an in-memory market. The adapter supplies public identity validators.
 
 ## SR-008 offline CI
