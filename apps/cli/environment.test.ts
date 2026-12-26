@@ -10,6 +10,7 @@ import {
   rename,
   symlink,
   readdir,
+  realpath,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -93,6 +94,49 @@ describe('environment CLI', () => {
     vi.unstubAllGlobals();
     await rm(root, { recursive: true, force: true });
   });
+  it.runIf(process.platform === 'win32')(
+    'R2 native Windows capture and offline review survive case-only path changes',
+    async () => {
+      const canonical = await realpath(root);
+      const workspace = join(canonical, 'Parent', 'Workspace');
+      await mkdir(workspace, { recursive: true });
+      const inputs = ['b.yaml', 'mapping.json'];
+      for (const name of inputs)
+        await writeFile(join(workspace, name), await readFile(name));
+      for (const [index, path] of [
+        workspace,
+        join(canonical, 'PARENT', 'Workspace'),
+        join(canonical, 'Parent', 'workspace'),
+      ].entries()) {
+        process.chdir(path);
+        expect(await realpath('.')).toBe(workspace);
+        const file = dir + '/case' + index + '.json';
+        const result = await run([...capture.slice(0, 5), file, '--json']);
+        expect(result.code).toBe(0);
+        expect(await readCheckpointFile(file)).toBe(result.stdout);
+        const lookup = vi.fn(reader.lookup);
+        for (const command of ['diff', 'recover-plan']) {
+          const checked = await run(
+            [
+              command,
+              '--checkpoint',
+              dir + '/case0.json',
+              '--current',
+              file,
+              '--json',
+            ],
+            { ...reader, lookup },
+          );
+          expect(checked.code).toBe(0);
+          expect(JSON.parse(checked.stdout).reset).toBe('not-inferred');
+        }
+        expect(lookup).not.toHaveBeenCalled();
+      }
+      expect(fetch).not.toHaveBeenCalled();
+      expect(await readdir(dir)).toHaveLength(3);
+    },
+    30000,
+  );
   it('rejects a rehashed summary in either offline file before emitting advice', async () => {
     const original = await run(capture);
     expect(original.code).toBe(0);

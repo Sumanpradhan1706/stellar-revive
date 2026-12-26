@@ -3,7 +3,7 @@ import { promisify } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { constants, type BigIntStats } from 'node:fs';
 import { open, link, unlink, lstat, mkdir, realpath } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { MAX_CHECKPOINT_BYTES } from '@stellar-revive/core';
 
 const directory = '.revive-checkpoints';
@@ -11,7 +11,40 @@ function safe(ok: unknown): asserts ok {
   if (!ok) throw new Error('Unsafe checkpoint file.');
 }
 function same(a: BigIntStats, b: BigIntStats) {
-  safe(a.ino !== 0n && a.ino === b.ino && a.dev === b.dev);
+  safe(
+    typeof a.ino === 'bigint' &&
+      a.ino > 0n &&
+      a.ino === b.ino &&
+      typeof a.dev === 'bigint' &&
+      a.dev > 0n &&
+      a.dev === b.dev,
+  );
+}
+
+// Only ASCII case may differ on a local Windows drive. A spelling match
+// never substitutes for checking the objects behind both paths.
+const foldAscii = (s: string) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
+
+async function canonical(path: string, observed: BigIntStats) {
+  const requested = resolve(path);
+  const actual = await realpath(path);
+  if (process.platform === 'win32') {
+    safe(
+      /^[A-Za-z]:\\[^:]*$/.test(requested) &&
+        foldAscii(requested) === foldAscii(actual),
+    );
+    // A junction can target a sibling whose name differs only in case.
+    // Check the requested ancestry without following the final component.
+    for (let p = dirname(requested); p !== dirname(p); p = dirname(p)) {
+      const ancestor = await lstat(p, { bigint: true });
+      safe(ancestor.isDirectory() && !ancestor.isSymbolicLink());
+    }
+  } else {
+    safe(requested === actual);
+  }
+  const target = await lstat(actual, { bigint: true });
+  safe(!observed.isSymbolicLink() && !target.isSymbolicLink());
+  same(observed, target);
 }
 async function parent(path: string, create = false) {
   safe(
@@ -20,6 +53,8 @@ async function parent(path: string, create = false) {
   );
   await promisify(execFile)('git', ['check-ignore', '-q', '--', path]);
   if (create) {
+    if (process.platform === 'win32')
+      await canonical('.', await lstat('.', { bigint: true }));
     try {
       await mkdir(directory, { mode: 0o700 });
     } catch (error) {
@@ -30,10 +65,9 @@ async function parent(path: string, create = false) {
   safe(
     stat.isDirectory() &&
       !stat.isSymbolicLink() &&
-      stat.ino &&
-      (await realpath(directory)) === resolve(directory) &&
       (process.platform === 'win32' || (stat.mode & 0o077n) === 0n),
   );
+  await canonical(directory, stat);
   return stat;
 }
 function regular(stat: BigIntStats, limit: number) {
@@ -52,7 +86,7 @@ export async function readPublicFile(path: string, limit: number) {
   );
   const before = await lstat(path, { bigint: true });
   regular(before, limit);
-  safe((await realpath(path)) === resolve(path));
+  await canonical(path, before);
   const file = await open(
     path,
     constants.O_RDONLY |
@@ -82,9 +116,9 @@ export async function readPublicFile(path: string, limit: number) {
       BigInt(used) === before.size &&
         after.size === before.size &&
         before.mtimeNs === after.mtimeNs &&
-        before.ctimeNs === after.ctimeNs &&
-        (await realpath(path)) === resolve(path),
+        before.ctimeNs === after.ctimeNs,
     );
+    await canonical(path, after);
     return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
       bytes.subarray(0, used),
     );

@@ -54,6 +54,12 @@ Use forward slashes and one lowercase name starting with a letter, up to 48 lett
 
 Exit 0 means complete capture, clean comparison or no proposed intervention. A complete capture can contain confirmed absence. Exit 2 means a usable but incomplete capture, or a comparison or plan requiring attention. Exit 1 indicates invalid inputs, incompatible documents or an operational error. Capture prints the saved public document with `--json`. Comparison and planning print reports only. Redirects and terminal logs may expose project relationships.
 
+### Filesystem compatibility
+
+On a local Windows drive, checkpoint file handling accepts differences in ASCII letter case between the requested absolute path and the filesystem's canonical spelling. Both paths must identify the same object by nonzero device and file ID. Directory junctions and symbolic links are rejected. Use the canonical path for non-ASCII names. Network shares, short-name aliases and device paths are outside the supported scope. POSIX requires exact canonical spelling.
+
+Checkpoint names still follow the lowercase grammar above. If a path check fails, verify the working directory, Git ignore rules and filesystem support before retrying with a new output name. Keep existing files and safety checks intact. The separate WASM artifact inspector retains its own exact path checks. Use canonical spelling when inspecting local contract artifacts.
+
 ## Checkpoint schema and trust
 
 The only supported version is `sr007-checkpoint-1`. UTF-8 JSON is limited to 1 MiB. The existing 64 KiB blueprint and 16 KiB bindings limits apply at capture. Parsing rejects duplicate keys including escaped aliases, unknown fields, noncanonical values, inconsistent references, reordered samples and unsupported versions. Numeric ledger fields use bounded integers. Exact amounts in smallest units and account sequences use nonnegative decimal strings through signed 64-bit maximum. Do not convert them to JavaScript numbers.
