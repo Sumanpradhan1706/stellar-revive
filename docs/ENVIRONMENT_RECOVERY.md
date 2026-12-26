@@ -1,5 +1,7 @@
 # Environment checkpoints and recovery reviews
 
+After an independently observed change, use [recover-verify](RECOVERY_LIFECYCLE.md) with the baseline, disrupted and final checkpoints to check functional objectives and outstanding drift.
+
 A checkpoint records what a Testnet project expected and what public reads actually showed. Save one when your environment is healthy. Later, compare the same project after a change. The plan tells an operator where to start investigating. It has no execution mode.
 
 ## Five-minute offline tour

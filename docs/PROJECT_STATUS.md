@@ -1,6 +1,8 @@
 # Project status
 
-SR-008A/B/C/D adds [offline CI reporting](CI_INTEGRATION.md) locally for review. The workflow example is inactive. PR #10 merged SR-007 at `6bbecc8`. Five PR jobs and five main push jobs succeeded. Earlier Windows runs failed five fixture cases before R3 qualified canonical temporary workspaces. Short aliases reproduced those failures locally. The historical runner paths remain unknown.
+SR-009A/B/C/D adds [offline recovery verification and synthetic simulation](RECOVERY_LIFECYCLE.md) locally for review. PR #11 merged SR-008 at `c5f52b2`. Five PR jobs and five main push jobs passed. Live recovery and dashboard work remain deferred.
+
+SR-008A/B/C/D added [offline CI reporting](CI_INTEGRATION.md). The workflow example is inactive. PR #10 merged SR-007 at `6bbecc8`. Five PR jobs and five main push jobs succeeded. Earlier Windows runs failed five fixture cases before R3 qualified canonical temporary workspaces. Short aliases reproduced those failures locally. The historical runner paths remain unknown.
 
 SR-007A/B/C added [environment checkpointing, comparison and advisory recovery planning](ENVIRONMENT_RECOVERY.md). PR #9 merged at `bf1c0c9`. All five PR jobs and five merged-main jobs passed, including native interoperability with compiled wrapper checks. These results cover the baseline only. The new commands have controlled offline coverage. Live capture, automatic recovery and transaction application remain unverified or deferred.
 

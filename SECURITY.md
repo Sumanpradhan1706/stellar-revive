@@ -1,5 +1,7 @@
 # Security
 
+`recover-verify` reads three protected public checkpoints offline. Validate provenance separately. Session IDs and synthetic successes grant no authority. The [simulation](docs/RECOVERY_LIFECYCLE.md) uses fixed in-memory fixtures only.
+
 ## Environment reports
 
 Run [CI checks](docs/CI_INTEGRATION.md) using independently authenticated inputs and trusted code. Never give untrusted PR jobs access to private checkpoints. Reports expose project names, dependency relationships, times and digests. Restrict logs, summaries and artifact access. The example uses synthetic evidence only. Advisory success may still require operator attention. No CI policy authorizes a write.

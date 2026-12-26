@@ -19,6 +19,15 @@ const admin = 'GABQGAYDAMBQGAYDAMBQGAYDAMBQGAYDAMBQGAYDAMBQGAYDAMBQHGPC';
 const alternate = 'GACAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAJJHP';
 const shop = 'CADQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQP5KR';
 const hash = 'a'.repeat(64);
+export const market = {
+  blueprint,
+  holder,
+  issuer,
+  admin,
+  alternate,
+  shop,
+  hash,
+};
 export const scenarios = [
   'healthy',
   'missing-holder',

@@ -1,6 +1,12 @@
-# SR-008 offline verification
+# Offline verification
 
-After building, run `node node_modules/pnpm/bin/pnpm.cjs exec vitest run apps/cli/environment.test.ts packages/stellar-adapter/environment.test.ts -t SR008` and `node examples/ci/demo.mjs`. The [CI example](CI_INTEGRATION.md) should return exit 2 for strict missing-holder and 0 for advisory with the same attention status. Test invalid inputs with both policies. Compare `node examples/recovery/demo.mjs` with the original eight scenarios. Hosted SR-008 checks and workflow adoption remain deferred.
+## SR-009 local lifecycle checks
+
+After building, run `node node_modules/pnpm/bin/pnpm.cjs exec vitest run apps/cli/environment.test.ts packages/stellar-adapter/environment.test.ts -t SR009` and `node examples/recovery-lifecycle/demo.mjs`. Check [multi and false-success](RECOVERY_LIFECYCLE.md) for six synthetic objectives with strict attention and a rejected apparent success respectively. SR-008 subsequently passed the five PR #11 jobs and five merged-main jobs. The example workflow remains inactive.
+
+## SR-008 assessment checks
+
+After building, run `node node_modules/pnpm/bin/pnpm.cjs exec vitest run apps/cli/environment.test.ts packages/stellar-adapter/environment.test.ts -t SR008` and `node examples/ci/demo.mjs`. The [CI example](CI_INTEGRATION.md) should return exit 2 for strict missing-holder and 0 for advisory with the same attention status. Test invalid inputs with both policies. Compare `node examples/recovery/demo.mjs` with the original eight scenarios. Workflow adoption remains deferred.
 
 The SR-007 baseline passed all five jobs on [PR #10](https://github.com/Sumanpradhan1706/stellar-revive/pull/10) and all five on merged main. Earlier Windows failures reproduced locally under a short temporary path. Hosted path diagnostics remain unverified.
 

@@ -20,6 +20,12 @@ export {
 } from './checkpoint.js';
 export * from './recovery.js';
 export * from './ci.js';
+export {
+  beginRecovery,
+  verifyRecovery,
+  type RecoverySession,
+  type RecoveryReport,
+} from './recovery-session.js';
 import { parseDocument, visit, isAlias } from 'yaml';
 import { BlueprintError } from './schema.js';
 import { prepareBlueprint } from './planner.js';

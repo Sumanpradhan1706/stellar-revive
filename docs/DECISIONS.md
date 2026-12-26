@@ -1,5 +1,9 @@
 # Decisions
 
+## SR-009 evidence and effects
+
+Keep session identity process-local through a private registry and expose no session import. Require one blueprint across three observations. Keep functional evidence and strict CI separate so a reprovisioned account can exist while sequence drift still requires review. Only synthetic examples apply effects. See [lifecycle](RECOVERY_LIFECYCLE.md).
+
 ## SR-008 pipeline decisions
 
 Keep evidence status independent of the pipeline decision. Strict is the default. Advisory permits attention but cannot suppress validation or operational errors. An unchanged resource still needs positive evidence in both checkpoints. Use the established comparison and recovery rules through the planner. Expose only selected logical fields in [CI reports](CI_INTEGRATION.md), keep fixtures outside production code and keep the example outside workflow discovery.

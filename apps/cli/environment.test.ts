@@ -190,6 +190,117 @@ describe('environment CLI', () => {
       vi.unstubAllGlobals();
     }
   });
+  describe('SR009 CLI', () => {
+    const args = [
+      'recover-verify',
+      '--checkpoint',
+      out,
+      '--disrupted',
+      out,
+      '--current',
+      out,
+    ];
+    it('accepts canonical files and renders stable bounded reports safely', async () => {
+      expect((await run(capture)).code).toBe(0);
+      const { renderRecovery } = await import('./src/recover-verify.js');
+      for (const format of ['json', 'text', 'markdown']) {
+        const command = [...args, '--format', format];
+        const r = await run(command);
+        expect(r.code).toBe(0);
+        expect(await run(command)).toEqual(r);
+        expect(r.stdout).not.toContain(address);
+        if (format === 'json') {
+          const doc = JSON.parse(r.stdout);
+          expect(doc).toMatchObject({
+            version: 'sr009-recovery-report-1',
+            status: 'satisfied',
+            simulation: 'none',
+            externalWrites: 0,
+          });
+          doc.session.project = '<tag>\n::error::@user|[x](url)\r';
+          doc.resources[0].id = doc.session.project;
+          expect(renderRecovery(doc, 'markdown')).not.toMatch(
+            /<tag>|::|@user|\[x\]|\r/,
+          );
+          doc.session.project = 'x'.repeat(1024 * 1024);
+          expect(() => renderRecovery(doc, 'json')).toThrow();
+        }
+      }
+    });
+    it('rejects duplicate options, execution switches and injected session files', async () => {
+      expect((await run(capture)).code).toBe(0);
+      for (const flag of [
+        '--disrupted=' + out,
+        '--format=html',
+        '--session=private',
+        '--execute',
+        '--help',
+        '--version',
+        'private',
+      ]) {
+        const result = await run([...args, flag]);
+        expect(result).toMatchObject({ code: 1, stdout: '' });
+        expect(result.stderr).not.toContain('private');
+      }
+    });
+    it('rejects rehashed summaries and unsafe file targets at every position', async () => {
+      const doc = JSON.parse((await run(capture)).stdout);
+      delete doc.digest;
+      doc.resources[0].state = 'absent';
+      doc.digest = createHash('sha256')
+        .update(JSON.stringify(doc))
+        .digest('hex');
+      const bad = dir + '/bad.json';
+      await writeFile(bad, JSON.stringify(doc));
+      for (const i of [2, 4, 6]) {
+        for (const path of [bad, '../private.json']) {
+          const command = args.slice();
+          command[i] = path;
+          expect(await run(command)).toMatchObject({ code: 1, stdout: '' });
+        }
+      }
+    });
+    it('retains attention for incomplete evidence', async () => {
+      expect(
+        (await run(capture, { ...reader, lookup: async () => new Map() })).code,
+      ).toBe(2);
+      expect((await run(args)).code).toBe(2);
+    });
+    it('runs compiled verification with network, journal reads and writes denied', async () => {
+      expect((await run(capture)).code).toBe(0);
+      const guard = `import net from 'node:net';import fs from 'node:fs';import {syncBuiltinESMExports} from 'node:module';
+ const denied=()=>process.exit(91);globalThis.fetch=denied;net.Socket.prototype.connect=denied;
+ for(const api of [fs,fs.promises]){
+ for(const key of ['writeFile','writeFileSync','appendFile','mkdir','unlink','rename','link'])if(api[key])api[key]=denied;
+ for(const key of ['open','readFile','readFileSync','openSync','readdir','stat','lstat']){
+ const original=api[key];if(original)api[key]=function(path,...rest){
+ if(String(path).includes('.stellar-transactions')||String(path).replaceAll(String.fromCharCode(92),'/').includes('.revive/'))denied()
+ return original.call(this,path,...rest)
+ }
+ }}
+ syncBuiltinESMExports()`;
+      const before = await readFile(out);
+      const result = spawnSync(
+        process.execPath,
+        [
+          '--import',
+          'data:text/javascript,' + encodeURIComponent(guard),
+          join(home, 'apps/cli/dist/index.js'),
+          ...args,
+          '--format=json',
+        ],
+        { encoding: 'utf8', timeout: 15000 },
+      );
+      expect(result.status).toBe(0);
+      expect(JSON.parse(result.stdout)).toMatchObject({
+        externalWrites: 0,
+        advisoryOnly: true,
+        submissionHistory: 'unchecked',
+      });
+      expect(await readFile(out)).toEqual(before);
+      expect(await readdir(dir)).toEqual(['before.json']);
+    }, 20000);
+  });
   describe('SR008 CLI', () => {
     const check = ['ci-check', ...offline.slice(0, -1)];
     it('rejects invalid representations without disclosing arguments or emitting reports', async () => {
