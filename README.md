@@ -6,13 +6,17 @@ StellarRevive is an Apache-2.0 project owned by Suman Pradhan. Its intended dire
 
 StellarRevive validates and orders accounts, classic assets, trustlines and contract definitions offline. `inspect` reads Testnet accounts and [classic trustlines](docs/ASSETS_AND_TRUSTLINES.md), resolves asset identities and reports advisory recommendations. `doctor` checks Testnet connectivity. The [single-account command](docs/ACCOUNT_PROVISIONING.md) defaults to preview and requires explicit authorization for Testnet funding.
 
-On December 14, 2026, the owner [verified SR-003B on Stellar Testnet](docs/VERIFICATION.md#owner-verification-on-december-14-2026). One funding request was acknowledged. A later ledger showed the account present, and a second authorized execution sent zero additional requests. The owner confirmed both hosted checks passed and PR #1 merged. General execution, local networks, recovery and a dashboard remain planned. Mainnet is prohibited.
+On December 14, 2026, the owner [verified SR-003B on Stellar Testnet](docs/VERIFICATION.md#owner-verification-on-december-14-2026). One funding request was acknowledged. A later ledger showed the account present, and a second authorized execution sent zero additional requests. The owner confirmed both hosted checks passed and PR #1 merged. General execution, local networks, automatic recovery and a dashboard remain planned. Mainnet is prohibited.
 
 SR-004A adds [unsigned Testnet CreateAccount preparation and offline signature verification](docs/TRANSACTION_SIGNING.md). The owner confirmed all six hosted checks passed and PR #2 merged at `6ac29f0`.
 
 SR-004B adds [guarded account creation](docs/ACCOUNT_CREATION.md). `submit-transaction` defaults to a read-only preview. Explicit approval and the reviewed hash can enable a real Testnet write. `reconcile-transaction` uses a [durable local journal](docs/TRANSACTION_ATTEMPTS.md) to check a hash without resubmitting. The owner verified external signing and preview. PR #3 merged at `2b60d80`. Guarded issuer execution stopped before dispatch with zero requests. [R1 diagnostics and read-only checks](docs/ACCOUNT_CREATION.md#r1-diagnostics) preserve the source lock.
 
 SR-004C adds [guarded ChangeTrust](docs/TRUSTLINE_CREATION.md) for one missing classic trustline. The holder sets an explicit positive limit and needs enough XLM for an additional reserve. The issuer may still need to grant authorization. Both operations share one source journal. Inspection, preparation, signature verification, guarded execution and reconciliation have controlled test coverage. Live ChangeTrust and successful guarded Testnet submission remain unverified.
+
+## Compare two environments offline
+
+Use `checkpoint` to record public Testnet evidence, `diff` to see what changed and `recover-plan` to review dependencies without sending transactions. After setup and build, run `node examples/recovery/demo.mjs simulated-reset` for a wallet-free walkthrough. See [checkpoints and recovery reviews](docs/ENVIRONMENT_RECOVERY.md) for all eight scenarios, file safety and command examples.
 
 ## Setup
 

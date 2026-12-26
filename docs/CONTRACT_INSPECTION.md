@@ -1,6 +1,6 @@
 # Read-only contract inspection
 
-Version-one blueprints still use name, deployer and WASM path. For `inspect` only, add an optional contracts object to [public bindings](RESOURCE_BINDINGS.md). Replace the placeholder with an existing Testnet contract C address. The example placeholder deliberately fails validation until replaced.
+Version-one blueprints still use name, deployer and WASM path. For `inspect` and [environment observations](ENVIRONMENT_RECOVERY.md), add an optional contracts object to [public bindings](RESOURCE_BINDINGS.md). Replace the placeholder with an existing Testnet contract C address. The example placeholder deliberately fails validation until replaced.
 
 ```json
 {

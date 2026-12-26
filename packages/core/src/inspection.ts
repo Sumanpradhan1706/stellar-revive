@@ -83,7 +83,7 @@ const lineIdentity = {
   code: z.string(),
   assetType: z.enum(['credit_alphanum4', 'credit_alphanum12']),
 };
-const lineEvidence = z.discriminatedUnion('state', [
+export const lineEvidence = z.discriminatedUnion('state', [
   z.strictObject({
     state: z.literal('present'),
     ledger,
@@ -181,7 +181,7 @@ const entry = {
 };
 const hashed = z.strictObject({ ...entry, hash });
 const address = z.string();
-const contractEvidence = z.discriminatedUnion('kind', [
+export const contractEvidence = z.discriminatedUnion('kind', [
   z.strictObject({
     address,
     kind: z.literal('unknown'),
@@ -486,7 +486,7 @@ export function reconcile(
   } as const;
 }
 
-export async function inspectPlan(
+export async function collectInspection(
   plan: ProvisioningPlan,
   source: string,
   inspector: AccountInspector,
@@ -519,7 +519,7 @@ export async function inspectPlan(
         state: 'unknown',
         reason: 'identity-unbound',
       };
-    const result = results.get(address);
+    const result = accountEvidence.safeParse(results.get(address)).data;
     if (!result)
       return {
         id,
@@ -584,5 +584,12 @@ export async function inspectPlan(
         : await inspector.contract(plan.network, address, deadline);
     reads.set(step.id, { address, expectedHash, evidence });
   }
-  return reconcile(plan, observations, inspector.valid, lineResults, reads);
+  return { observations, lineResults, reads, queries };
+}
+
+export async function inspectPlan(
+  ...args: Parameters<typeof collectInspection>
+) {
+  const { observations, lineResults, reads } = await collectInspection(...args);
+  return reconcile(args[0], observations, args[2].valid, lineResults, reads);
 }

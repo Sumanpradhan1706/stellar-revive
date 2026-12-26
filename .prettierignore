@@ -6,6 +6,7 @@ pnpm-lock.yaml
 .vscode
 LICENSE
 .revive
+.revive-checkpoints
 .stellar-transactions
 *.prepared.json
 contracts/target

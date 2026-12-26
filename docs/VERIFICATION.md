@@ -1,3 +1,11 @@
+# SR-007A/B/C-R1 controlled verification
+
+The [Core API boundary](ENVIRONMENT_RECOVERY.md#core-api-integrity) adds 23 direct integrity tests and one CLI regression to the original 731. The direct tests exercise both arguments to comparison and planning, including forged summaries with new checksums, cloned inputs, immutable evidence, non-atomic reads and contradictory contract observations at a single height. The CLI regression checks both file positions and both offline commands. Run the full local suite and the eight-scenario demonstration below. These checks use synthetic data.
+
+# SR-007A/B/C controlled verification
+
+The [PR #9](https://github.com/Sumanpradhan1706/stellar-revive/pull/9) baseline passed five pull-request jobs and five main push jobs at merge `bf1c0c9`. Locally the default suite passed 731 tests including 681 prior regressions. The 50 additions comprise 18 checkpoint tests, seven comparison tests, nine planning tests, 15 CLI and file tests and one adapter RPC mock. Focused runs overlap. Run `node node_modules/pnpm/bin/pnpm.cjs test` and the [compiled offline demonstration](ENVIRONMENT_RECOVERY.md). No live Stellar verification or hosted run for this local change is claimed.
+
 # SR-006D-R1
 
 The Windows default suite passed 605 cases across 20 files, preserving 585 and adding [20 controlled regressions](../packages/stellar-adapter/host-evidence.test.ts). They exercise structured host error attribution and full unsigned request binding. Two runs with missing executables recorded independent failures for both protocols and isolated stale evidence. Frozen Cargo metadata and formatting passed. Application Control error 4551 blocked native builds, tests and Clippy. [Pinned source expectations](SOROBAN_HOST_INTEROPERABILITY.md#r1-failure-attribution) await Linux execution. No real host, Core or RPC result is claimed.

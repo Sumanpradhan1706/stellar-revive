@@ -11,6 +11,14 @@ export {
   type ValidateAddress,
 } from './bindings.js';
 export * from './inspection.js';
+export {
+  captureCheckpoint,
+  parseCheckpoint,
+  MAX_CHECKPOINT_BYTES,
+  type Checkpoint,
+  type PublicSample,
+} from './checkpoint.js';
+export * from './recovery.js';
 import { parseDocument, visit, isAlias } from 'yaml';
 import { BlueprintError } from './schema.js';
 import { prepareBlueprint } from './planner.js';

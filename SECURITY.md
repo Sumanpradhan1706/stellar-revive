@@ -1,5 +1,9 @@
 # Security
 
+## Environment reports
+
+Treat [checkpoints](docs/ENVIRONMENT_RECOVERY.md) as sensitive public metadata. Project names, relative WASM paths, account relationships, balances and contract identities can disclose activity. Keep `.revive-checkpoints/` private and Git-ignored. Never include secrets in names or paths. Use a trusted working directory and private filesystem permissions. Authenticate the baseline independently. Its SHA-256 can be recomputed by anyone. Plans never inspect submission history or authorize retries. Preserve every outstanding reservation.
+
 StellarRevive is development software for Testnet only. The two write paths are [explicit Friendbot funding](docs/ACCOUNT_PROVISIONING.md) and guarded transaction submission for [CreateAccount](docs/ACCOUNT_CREATION.md) or [ChangeTrust](docs/TRUSTLINE_CREATION.md). Public addresses prove neither ownership nor account existence. Use only authorized disposable Testnet identities. There is no private signer. The fixed Testnet sender requires explicit authorization and the original hash in addition to signature verification.
 
 Treat signed XDR as usable authorization until expiration. Keep both artifacts private under the ignored `.stellar-transactions/` directory in a trusted checkout with restricted filesystem permissions. Git ignore rules cannot prevent forced staging, backups or access by other processes. Retain the original file digest separately, review the decoded body in the external signer and never paste an envelope into diagnostics. Verification does not grant permission to submit. See [signing boundaries](docs/TRANSACTION_SIGNING.md).

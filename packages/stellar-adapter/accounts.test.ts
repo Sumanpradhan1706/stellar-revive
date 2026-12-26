@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { Keypair, Networks, xdr } from '@stellar/stellar-sdk';
 import {
   accountInspector as inspector,
+  checkpointInspector,
   TESTNET_RPC_URL,
   REQUEST_TIMEOUT_MS,
 } from './src/index.js';
@@ -51,6 +52,21 @@ function mock(passphrase: string = Networks.TESTNET) {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+it('checkpoint records sequence and protocol only from validated read batches', async () => {
+  const send = mock().mockImplementationOnce(
+    response({ entries: [entry(b)], latestLedger: 12 }),
+  );
+  const reader = checkpointInspector();
+  await reader.lookup('testnet', [a, b]);
+  expect([...reader.sequences]).toEqual([[b, '1']]);
+  expect(reader.protocols.get('accounts')).toBe(30);
+  expect(
+    send.mock.calls.map(
+      ([, options]) => JSON.parse(String(options?.body)).method,
+    ),
+  ).toEqual(['getNetwork', 'getLedgerEntries']);
+  expect(checkpointInspector().sequences.size).toBe(0);
 });
 it('verifies the network then matches unordered keys and preserves exact stroops', async () => {
   const send = mock().mockImplementationOnce(

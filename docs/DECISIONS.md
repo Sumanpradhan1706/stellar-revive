@@ -1,5 +1,9 @@
 # Decisions
 
+## SR-007A/B/C public checkpoints
+
+The owner approved the public, read-only subset of checkpoints for SR-007. The earlier SR-009 deferral still applies to full recovery. Preserve blueprint version 1. Version the evidence separately and rebuild the expected plan, observations and derived summaries on import. Use exact decimal strings and retain per-read ledger heights. Keep the integrity checksum separate from authentication. Require independent review of identities, archives and uncertain submissions. No inference of reset, ownership, transaction outcome or authorization follows from these observations.
+
 ## SR-001 — 2026-12-12
 
 - Use a small pnpm workspace and plain TypeScript builds instead of Nx, Turborepo or a bundler: three packages do not need additional orchestration.

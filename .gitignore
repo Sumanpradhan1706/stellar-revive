@@ -8,6 +8,7 @@ coverage/
 !.env.example
 .revive/
 .stellar-transactions/
+.revive-checkpoints/
 *.signed.xdr
 *.prepared.json
 .tmp/

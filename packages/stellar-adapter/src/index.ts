@@ -4,6 +4,7 @@ import { TESTNET_RPC_URL, REQUEST_TIMEOUT_MS } from './network.js';
 export { TESTNET_RPC_URL, REQUEST_TIMEOUT_MS };
 export {
   accountInspector,
+  checkpointInspector,
   validClassicAddress,
   trustEvidence,
 } from './accounts.js';
