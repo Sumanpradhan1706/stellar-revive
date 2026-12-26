@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { lstatSync, realpathSync, renameSync, rmSync } from 'node:fs';
 import {
   mkdtemp,
   writeFile,
@@ -13,7 +14,7 @@ import {
   realpath,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { it, expect, vi, beforeEach, afterEach, describe } from 'vitest';
 import { accountInspector } from '@stellar-revive/stellar-adapter';
 import type { AccountInspector } from '@stellar-revive/core';
@@ -62,37 +63,213 @@ async function run(args: string[], inspector: AccountInspector = reader) {
   );
   return { code, stdout, stderr };
 }
+// Retain the creation identity independently of the spelling used by the CLI.
+function directoryId(path: string) {
+  const s = lstatSync(path, { bigint: true });
+  if (!s.isDirectory() || s.isSymbolicLink() || s.dev <= 0n || s.ino <= 0n)
+    throw Error('Invalid fixture directory');
+  return { dev: s.dev, ino: s.ino };
+}
+function workspace(original: string) {
+  const created = directoryId(original);
+  const root = realpathSync.native(original);
+  function verify(path: string) {
+    const current = directoryId(path);
+    if (created.dev !== current.dev || created.ino !== current.ino)
+      throw Error('Fixture identity changed');
+  }
+  verify(root);
+  verify(original);
+  return {
+    root,
+    original,
+    created,
+    verify,
+    enter(path: string) {
+      try {
+        verify(path);
+        process.chdir(path);
+        verify('.');
+      } catch {
+        throw Error('Fixture entry refused');
+      }
+    },
+    dispose() {
+      verify(root);
+      // Recheck after detaching the name, before recursive removal.
+      const detached = join(dirname(root), 'revive-clean-' + randomUUID());
+      renameSync(root, detached);
+      verify(detached);
+      rmSync(detached, { recursive: true });
+    },
+  };
+}
+type Fixture = ReturnType<typeof workspace>;
+
+function classify(path: string, fixture: Fixture) {
+  const actual = realpathSync.native(path);
+  const target = directoryId(actual);
+  const fold = (s: string) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
+  const components = path.split(sep),
+    canonical = actual.split(sep);
+  let ancestorRedirectDetected = false;
+  for (let p = dirname(path); p !== dirname(p); p = dirname(p))
+    if (lstatSync(p).isSymbolicLink()) ancestorRedirectDetected = true;
+  const localDriveSyntax = /^[A-Za-z]:\\[^:]*$/.test(path);
+  const exactCanonicalMatch = path === actual;
+  const asciiFoldedMatch = fold(path) === fold(actual);
+  const sameDevice = target.dev === fixture.created.dev;
+  const sameInode = target.ino === fixture.created.ino;
+  return {
+    platform: process.platform,
+    localDriveSyntax,
+    exactCanonicalMatch,
+    asciiFoldedMatch,
+    shortNameIndicator: components.some((c) => /~\d/.test(c)),
+    componentCountChanged: components.length !== canonical.length,
+    componentLengthsChanged: components.some(
+      (c, i) => c.length !== canonical[i]?.length,
+    ),
+    sameDevice,
+    sameInode,
+    positiveIdentity: target.dev > 0n && target.ino > 0n,
+    ancestorRedirectDetected,
+    supported:
+      sameDevice &&
+      sameInode &&
+      (process.platform === 'win32'
+        ? localDriveSyntax && asciiFoldedMatch && !ancestorRedirectDetected
+        : exactCanonicalMatch),
+  };
+}
+
 describe('environment CLI', () => {
   let root: string;
+  let fixture: Fixture | undefined;
   beforeEach(async () => {
-    root = await mkdtemp(join(tmpdir(), 'revive-env-'));
-    process.chdir(root);
-    execFileSync('git', ['init', '-q']);
-    await writeFile('.gitignore', dir + '/\n');
-    await writeFile(
-      'b.yaml',
-      'version: 1\nnetwork: testnet\nproject: example\naccounts: [{name: user}]',
-    );
-    await writeFile(
-      'mapping.json',
-      JSON.stringify({
-        version: 1,
-        network: 'testnet',
-        project: 'example',
-        accounts: { user: address },
-      }),
-    );
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(() => {
-        throw Error('unexpected network');
-      }),
-    );
+    try {
+      fixture = workspace(await mkdtemp(join(tmpdir(), 'revive-env-')));
+      root = fixture.root;
+      fixture.enter(root);
+      execFileSync('git', ['init', '-q'], { stdio: 'pipe' });
+      await writeFile('.gitignore', dir + '/\n');
+      await writeFile(
+        'b.yaml',
+        'version: 1\nnetwork: testnet\nproject: example\naccounts: [{name: user}]',
+      );
+      await writeFile(
+        'mapping.json',
+        JSON.stringify({
+          version: 1,
+          network: 'testnet',
+          project: 'example',
+          accounts: { user: address },
+        }),
+      );
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(() => {
+          throw Error('unexpected network');
+        }),
+      );
+    } catch {
+      throw Error('Environment fixture setup failed');
+    }
   });
-  afterEach(async () => {
-    process.chdir(home);
-    vi.unstubAllGlobals();
-    await rm(root, { recursive: true, force: true });
+  afterEach(() => {
+    const active = fixture;
+    fixture = undefined;
+    try {
+      process.chdir(home);
+      active?.dispose();
+    } catch {
+      throw Error('Environment fixture restoration or cleanup failed');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+  it('R3 qualifies the original workspace separately from canonical entry', async () => {
+    const active = fixture!;
+    try {
+      const original = classify(active.original, active);
+      const canonicalWorkspaceAccepted = await checkpointWriter(out).then(
+        (writer) => typeof writer === 'function',
+        () => false,
+      );
+      active.enter(active.original);
+      const entered = classify(resolve('.'), active);
+      process.stdout.write(
+        'SR007 workspace ' +
+          JSON.stringify({
+            ...original,
+            enteredSupported: entered.supported,
+            canonicalWorkspaceAccepted,
+          }) +
+          '\n',
+      );
+      expect(canonicalWorkspaceAccepted).toBe(true);
+      if (entered.supported)
+        await expect(checkpointWriter(out)).resolves.toBeTypeOf('function');
+      else
+        await expect(checkpointWriter(out)).rejects.toThrow(
+          'Unsafe checkpoint',
+        );
+    } catch {
+      throw Error('Original workspace qualification failed');
+    } finally {
+      active.enter(root);
+    }
+  });
+  it.runIf(process.platform === 'win32')(
+    'R3 rejects a genuine short workspace alias when available',
+    async () => {
+      const active = fixture!;
+      try {
+        // Expand only the current directory. No path is interpolated into shell input.
+        const short = execFileSync(
+          'cmd.exe',
+          ['/d', '/u', '/c', 'for %I in (.) do @echo %~sI'],
+          { stdio: ['ignore', 'pipe', 'pipe'] },
+        )
+          .toString('utf16le')
+          .trim();
+        const evidence = classify(short, active);
+        if (evidence.asciiFoldedMatch) {
+          process.stdout.write('SR007 short alias unavailable\n');
+          return;
+        }
+        expect(evidence.shortNameIndicator).toBe(true);
+        active.enter(short);
+        expect(classify(resolve('.'), active).supported).toBe(false);
+        await expect(checkpointWriter(out)).rejects.toThrow(
+          'Unsafe checkpoint',
+        );
+      } catch {
+        throw Error('Short workspace qualification failed');
+      } finally {
+        active.enter(root);
+      }
+    },
+  );
+  it('R3 restores cwd and refuses entry or cleanup of a replacement', async () => {
+    const child = workspace(await mkdtemp(join(root, 'child-')));
+    try {
+      child.enter(child.root);
+      child.verify('.');
+    } finally {
+      fixture!.enter(root);
+    }
+    expect(process.cwd() === root).toBe(true);
+    const moved = join(root, 'saved');
+    await rename(child.root, moved);
+    await mkdir(child.root);
+    await writeFile(join(child.root, 'marker'), 'replacement');
+    expect(() => child.enter(child.root)).toThrow('Fixture entry refused');
+    expect(() => child.dispose()).toThrow('Fixture identity changed');
+    expect(await readFile(join(child.root, 'marker'), 'utf8')).toBe(
+      'replacement',
+    );
+    child.verify(moved);
   });
   it.runIf(process.platform === 'win32')(
     'R2 native Windows capture and offline review survive case-only path changes',

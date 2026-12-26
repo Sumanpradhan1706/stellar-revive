@@ -137,6 +137,20 @@ describe('R2 native filesystem controls', () => {
   );
 });
 describe('R2 controlled filesystem boundaries', () => {
+  it.runIf(process.platform === 'win32')(
+    'R3 rejects a controlled short-to-long cwd expansion before publication',
+    async () => {
+      await mkdir('REVIVE~1');
+      process.chdir('REVIVE~1');
+      hooks.canonical.mockImplementationOnce(() =>
+        resolve('..', 'ReviveWorkspace'),
+      );
+      await expect(checkpointWriter(out)).rejects.toThrow('Unsafe checkpoint');
+      expect(hooks.canonical).toHaveBeenCalledTimes(1);
+      expect(hooks.stat).toHaveBeenCalledTimes(1);
+      await expect(readFile(out)).rejects.toMatchObject({ code: 'ENOENT' });
+    },
+  );
   it('rejects a redirected ancestor even if canonical spelling looks case-only', async () => {
     await mkdir('destination');
     await writeFile('destination/input', 'target');
