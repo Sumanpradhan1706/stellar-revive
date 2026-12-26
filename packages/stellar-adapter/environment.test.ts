@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { StrKey } from '@stellar/stellar-sdk';
 import { accountInspector } from './src/index.js';
 import {
+  assessEnvironment,
   captureCheckpoint,
   parseCheckpoint,
   compareCheckpoints,
@@ -137,6 +138,178 @@ async function snapshot(o: Options = {}) {
   );
 }
 const parse = (text: string) => parseCheckpoint(text, accountInspector);
+describe('SR008 Core', () => {
+  it('fails closed on incompatible projects and excess samples before assessment', async () => {
+    const a = await snapshot();
+    const other = await snapshot({ plan: { ...blueprint, project: 'other' } });
+    expect(() => assessEnvironment(a, other, 'advisory')).toThrow('mismatch');
+    expect(() =>
+      parse(rehash({ ...a, samples: Array(401).fill(a.samples[0]) })),
+    ).toThrow();
+  });
+  it('requires registered roots in both positions even for advisory and rejects unchecked plans', async () => {
+    const doc = await snapshot();
+    for (const copy of [
+      structuredClone(doc),
+      recoveryPlan(doc, doc) as unknown as Checkpoint,
+      compareCheckpoints(doc, doc) as unknown as Checkpoint,
+    ]) {
+      expect(() => assessEnvironment(copy, doc)).toThrow();
+      expect(() => assessEnvironment(doc, copy, 'advisory')).toThrow();
+    }
+    expect(() => assessEnvironment(doc, doc, 'warn' as 'strict')).toThrow();
+  });
+  it('round trips canonical inputs without mutation, ordering changes or sample disclosure', async () => {
+    const doc = await snapshot(),
+      bytes = JSON.stringify(doc);
+    const imported = parse(bytes);
+    const report = assessEnvironment(doc, imported);
+    expect(report).toMatchObject({
+      version: 'sr008-ci-report-1',
+      policy: 'strict',
+      status: 'healthy',
+      exitCode: 0,
+      counts: { total: 5, attention: 0 },
+      before: { digest: doc.digest },
+      provenance: 'unauthenticated',
+      submissionHistory: 'unchecked',
+      executable: false,
+    });
+    expect(assessEnvironment(doc, doc, 'advisory')).toEqual({
+      ...report,
+      policy: 'advisory',
+    });
+    expect(report.resources.map((r) => r.id)).toEqual(
+      doc.resources.map((r) => r.id),
+    );
+    expect(JSON.stringify(report)).not.toContain(key(1));
+    expect(JSON.stringify(report)).not.toContain(address);
+    report.resources[0]!.blockedBy.push('edited');
+    expect(assessEnvironment(doc, doc).resources[0]!.blockedBy).toEqual([]);
+    expect(JSON.stringify(doc)).toBe(bytes);
+  });
+  it.each(['line', 'code', 'instance', key(1)])(
+    'requires attention on repeated absence %s',
+    async (missing) => {
+      const doc = await snapshot({ missing });
+      const report = assessEnvironment(doc, doc);
+      expect(report).toMatchObject({
+        status: 'attention-required',
+        pipeline: 'stop',
+        exitCode: 2,
+      });
+      expect(
+        report.resources.some((r) => r.ledger === 'missing' && r.attention),
+      ).toBe(true);
+      expect(assessEnvironment(doc, doc, 'advisory')).toEqual({
+        ...report,
+        policy: 'advisory',
+        pipeline: 'continue',
+        exitCode: 0,
+      });
+    },
+  );
+  it('flags complete, unchanged but unauthorized lines', async () => {
+    const doc = await snapshot({
+      overrides: {
+        trustlines: async (_, qs) =>
+          new Map(
+            qs.map((q) => [
+              q.id,
+              {
+                ...q,
+                state: 'present' as const,
+                ledger: 12,
+                flags: 0,
+                balance: '0',
+                limit: '10',
+                buyingLiabilities: '0',
+                sellingLiabilities: '0',
+                lastModifiedLedgerSeq: 11,
+                sponsorship: 'unavailable' as const,
+              },
+            ]),
+          ),
+      },
+    });
+    expect(doc.complete).toBe(true);
+    expect(
+      assessEnvironment(doc, doc).resources.find((r) => r.type === 'trustline'),
+    ).toMatchObject({
+      classification: 'unchanged',
+      attention: true,
+      current: 'trustline-unauthorized',
+      action: 'manual-review',
+    });
+  });
+  it('keeps missing baseline evidence and incomplete current evidence visible', async () => {
+    const doc = await snapshot(),
+      bad = await snapshot({ unavailable: true });
+    for (const [a, b] of [
+      [bad, doc],
+      [doc, bad],
+      [bad, bad],
+    ] as const) {
+      expect(assessEnvironment(a, b).exitCode).toBe(2);
+      expect(assessEnvironment(a, b, 'advisory')).toMatchObject({
+        status: 'attention-required',
+        exitCode: 0,
+      });
+    }
+  });
+  it('preserves issuer conflicts and transitive blocking order', async () => {
+    const report = assessEnvironment(
+      await snapshot(),
+      await snapshot({ issuer: key(4) }),
+    );
+    expect(report.resources.find((r) => r.type === 'asset')).toMatchObject({
+      classification: 'conflicting-identity',
+      action: 'review-issuer',
+    });
+    expect(report.resources.at(-1)?.blockedBy).toContain(
+      'trustline:buyer:coin',
+    );
+    expect(report.exitCode).toBe(2);
+  });
+  it('distinguishes changed balances from recreation and blocks inconsistent ledgers', async () => {
+    const doc = await snapshot();
+    expect(
+      assessEnvironment(
+        doc,
+        await snapshot({ balance: '1', ledger: 13 }),
+      ).resources.find((r) => r.id === 'account:buyer'),
+    ).toMatchObject({
+      configuration: 'unchanged',
+      ledger: 'changed',
+      action: 'manual-review',
+      attention: true,
+    });
+    expect(
+      assessEnvironment(doc, await snapshot({ balance: '1' })).resources.find(
+        (r) => r.id === 'account:buyer',
+      ),
+    ).toMatchObject({ ledger: 'unknown', attention: true });
+  });
+  it('retains configuration removals and additions in plan order', async () => {
+    const doc = await snapshot(),
+      partial = await snapshot({
+        plan: {
+          ...blueprint,
+          trustlines: [],
+          contracts: blueprint.contracts.map((c) => ({ ...c, dependsOn: [] })),
+        },
+      });
+    expect(assessEnvironment(doc, partial).resources.at(-1)).toMatchObject({
+      classification: 'removed',
+      attention: true,
+    });
+    expect(
+      assessEnvironment(partial, doc).resources.find(
+        (r) => r.type === 'trustline',
+      ),
+    ).toMatchObject({ configuration: 'newly-configured', attention: true });
+  });
+});
 function rehash(doc: Checkpoint) {
   const body = { ...doc, digest: undefined };
   return JSON.stringify({

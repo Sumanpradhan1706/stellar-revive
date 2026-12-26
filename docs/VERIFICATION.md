@@ -1,3 +1,9 @@
+# SR-008 offline verification
+
+After building, run `node node_modules/pnpm/bin/pnpm.cjs exec vitest run apps/cli/environment.test.ts packages/stellar-adapter/environment.test.ts -t SR008` and `node examples/ci/demo.mjs`. The [CI example](CI_INTEGRATION.md) should return exit 2 for strict missing-holder and 0 for advisory with the same attention status. Test invalid inputs with both policies. Compare `node examples/recovery/demo.mjs` with the original eight scenarios. Hosted SR-008 checks and workflow adoption remain deferred.
+
+The SR-007 baseline passed all five jobs on [PR #10](https://github.com/Sumanpradhan1706/stellar-revive/pull/10) and all five on merged main. Earlier Windows failures reproduced locally under a short temporary path. Hosted path diagnostics remain unverified.
+
 # SR-007A/B/C-R1 controlled verification
 
 The [Core API boundary](ENVIRONMENT_RECOVERY.md#core-api-integrity) adds 23 direct integrity tests and one CLI regression to the original 731. The direct tests exercise both arguments to comparison and planning, including forged summaries with new checksums, cloned inputs, immutable evidence, non-atomic reads and contradictory contract observations at a single height. The CLI regression checks both file positions and both offline commands. Run the full local suite and the eight-scenario demonstration below. These checks use synthetic data.

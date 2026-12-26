@@ -18,6 +18,10 @@ SR-004C adds [guarded ChangeTrust](docs/TRUSTLINE_CREATION.md) for one missing c
 
 Use `checkpoint` to record public Testnet evidence, `diff` to see what changed and `recover-plan` to review dependencies without sending transactions. After setup and build, run `node examples/recovery/demo.mjs simulated-reset` for a wallet-free walkthrough. See [checkpoints and recovery reviews](docs/ENVIRONMENT_RECOVERY.md) for all eight scenarios, file safety and command examples.
 
+## Check a build offline
+
+Use [`ci-check`](docs/CI_INTEGRATION.md) to compare two validated checkpoints without contacting Stellar. Strict mode exits 2 when an operator needs to review the environment. Advisory mode keeps the same findings and permits the pipeline to continue. After building, run `node examples/ci/demo.mjs` to try both policies with synthetic data.
+
 ## Setup
 
 Use Node.js 24 LTS and pnpm **10.34.10**. With pnpm available:

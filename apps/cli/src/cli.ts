@@ -1,4 +1,5 @@
 import { deploymentCommands } from './deployment.js';
+import { invalidCiInvocation, registerCi } from './ci.js';
 import { environmentCommands, registerEnvironment } from './environment.js';
 import type { ProvisionOptions } from './provision.js';
 import type { ProvisionServices } from '@stellar-revive/core';
@@ -29,6 +30,10 @@ export async function runCli(
   controlled?: ControlledCreation,
 ): Promise<number> {
   let status = 0;
+  if (invalidCiInvocation(args)) {
+    io.err('Invalid ci-check arguments. See ci-check --help.\n');
+    return 1;
+  }
   const program = new Command()
     .name('revive')
     .description(
@@ -37,22 +42,28 @@ export async function runCli(
     .version(metadata.version);
   program.exitOverride().configureOutput({
     writeOut: io.out,
-    writeErr: environmentCommands.includes(args[0] ?? '')
-      ? () => io.err('Invalid environment arguments. See command help.\n')
-      : [
-            'submit-deployment',
-            'reconcile-deployment',
-            'plan-deployment',
-            'inspect-deployment',
-            'prepare-deployment',
-            'verify-deployment',
-            'prepare-transaction',
-            'verify-transaction',
-            'submit-transaction',
-            'reconcile-transaction',
-          ].includes(args[0] ?? '')
-        ? () => io.err('Invalid transaction arguments. See command help.\n')
-        : io.err,
+    writeErr:
+      args[0] === 'ci-check'
+        ? () => io.err('Invalid ci-check arguments. See ci-check --help.\n')
+        : environmentCommands.includes(args[0] ?? '')
+          ? () => io.err('Invalid environment arguments. See command help.\n')
+          : [
+                'submit-deployment',
+                'reconcile-deployment',
+                'plan-deployment',
+                'inspect-deployment',
+                'prepare-deployment',
+                'verify-deployment',
+                'prepare-transaction',
+                'verify-transaction',
+                'submit-transaction',
+                'reconcile-transaction',
+              ].includes(args[0] ?? '')
+            ? () => io.err('Invalid transaction arguments. See command help.\n')
+            : io.err,
+  });
+  registerCi(program, io, (code) => {
+    status = code;
   });
   registerEnvironment(
     program,

@@ -13,6 +13,7 @@ The target is a functional MVP over 14 days, followed by at least two years of g
 9. SR-006A/B adds [deployment planning, simulation and signature verification](docs/DEPLOYMENT_PREPARATION.md). [SR-006C](docs/DEPLOYMENT_EXECUTION.md) implements guarded execution under controlled testing, shared source reservations and hash-based reconciliation. Genuine transaction application and independent review still block live deployment. Later owner-approved milestones include local networks, idempotency, Soroban deployment and interaction, checkpoints and recovery, CI integration for application environments, and a Next.js dashboard.
 10. SR-006D adds [isolated host probes](docs/SOROBAN_HOST_INTEROPERABILITY.md) and a separate CI workflow. R3 verified native execution. [R4A/B](docs/SOROBAN_RPC_INTEROPERABILITY.md) separates isolated infrastructure and unsigned RPC simulation from future R4C application evidence. All require independent review.
 11. SR-007A/B/C adds [public checkpoints, drift detection and advisory recovery plans](docs/ENVIRONMENT_RECOVERY.md). Full restoration, execution and reset detection remain deferred.
-12. Longer term: optional deployment attestations and additional chain adapters.
+12. SR-008A/B/C/D adds [offline CI assessment, reporting, an inactive workflow example and a synthetic demo](docs/CI_INTEGRATION.md). Hosted adoption requires separate review.
+13. Longer term goals include optional deployment attestations and additional chain adapters.
 
 Mainnet and production deployment remain outside the current scope. Dates and future architecture require owner review.
