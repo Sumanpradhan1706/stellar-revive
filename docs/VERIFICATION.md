@@ -496,3 +496,7 @@ Use the same controlled command. Verify both protocol fixtures, exact startup fo
 Run `node --test tools/soroban-core-interop/checks.mjs` to verify [template integrity and registration exclusions](RPC_APPLICATION_PROPOSAL.md) and offline harness controls. No genuine R4C application is authorized. Live deployment remains disabled.
 
 [R5](SOROBAN_HOST_INTEROPERABILITY.md#r5-and-compiled-cli-qualification) passed both native groups with the source wrapper. Local compiled replay passed all eight cases. After building, bind each authenticated report to its run and SHA-256 and use both host and compiled selectors. Require only upload and create for the selected protocol and group. Confirm the wrapper log for each and reject missing or extra passes. A subsequent genuine hosted run is required to qualify the compiled wrapper there.
+
+## SR-010D/E/F local checks
+
+Use [the dashboard guide](DASHBOARD.md). Run clean frozen installation, lint, format:check, typecheck, test and build in workflow order, then standalone checks separately. Avoid overlapping full suites and browser captures. Verify multi has six met objectives with partial status, false-success fails fresh verification and tampered has no plan. PR #13 and merged-main checks qualify the prior version only.

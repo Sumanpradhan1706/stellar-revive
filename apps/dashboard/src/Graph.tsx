@@ -47,8 +47,14 @@ function Tile({
   );
 }
 const nodeTypes = { resource: Tile };
-export function Graph({ rows }: { rows: Resource[] }) {
-  const [selected, setSelected] = useState(''),
+export function Graph({
+  rows,
+  initial = '',
+}: {
+  rows: Resource[];
+  initial?: string;
+}) {
+  const [selected, setSelected] = useState(initial),
     [list, setList] = useState(false),
     [flow, setFlow] = useState<ReactFlowInstance>();
   const [vertical, setVertical] = useState(() => window.innerWidth <= 710);

@@ -7,6 +7,8 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  GitCompareArrows,
+  ListChecks,
   PanelsTopLeft,
   Boxes,
   Workflow,
@@ -21,15 +23,27 @@ import {
   ArrowUpRight,
   ShieldCheck,
 } from 'lucide-react';
-import { load, scenarios, type Demo } from './model';
+import { related, load, scenarios, type Demo } from './model';
 import { Drawer, Details, Select } from './ui';
 import { Overview } from './Overview';
 import { Resources } from './Resources';
+import {
+  loadRecovery,
+  type Projection,
+  materialize,
+  labOptions,
+  equivalents,
+} from './recovery';
+import { Comparison, Plan } from './Review';
+const RecoveryLab = lazy(() => import('./Lab'));
 const Graph = lazy(() => import('./Graph').then((m) => ({ default: m.Graph })));
 const pages = [
   ['Overview', PanelsTopLeft],
   ['Resources', Boxes],
   ['Dependency Graph', Workflow],
+  ['Compare', GitCompareArrows],
+  ['Recovery Plan', ListChecks],
+  ['Recovery Lab', FlaskConical],
   ['About', Info],
 ] as const;
 function About() {
@@ -103,7 +117,9 @@ function Notice() {
     </div>
   );
 }
-function Workspace({ data }: { data: Demo[] }) {
+function Workspace({ data, recovery }: { data: Demo[]; recovery: Projection }) {
+  const [target, setTarget] = useState('');
+  const [labKey, setLabKey] = useState('multi');
   const [key, setKey] = useState('healthy'),
     [page, setPage] = useState('Overview'),
     [kind, setKind] = useState(''),
@@ -111,16 +127,49 @@ function Workspace({ data }: { data: Demo[] }) {
     [mobile, setMobile] = useState(false),
     [detail, setDetail] = useState('');
   const title = useRef<HTMLHeadingElement>(null);
-  const demo = data.find((d) => d.key === key)!;
-  const selected = demo.resources.find((r) => r.id === detail);
-  function go(next: string, type = '') {
-    setPage(next);
+  const inLab = page === 'Recovery Lab',
+    review = page === 'Compare' || page === 'Recovery Plan';
+  const lab = recovery.labs.find((l) => l.key === labKey)!;
+  const linked = recovery.labs.find((l) => 'lab:' + l.key === key);
+  const pair =
+    linked?.evidence?.pair ?? recovery.market.find((m) => m.key === key)!;
+  const demo = linked
+    ? materialize(recovery, pair, key)
+    : data.find((d) => d.key === key)!;
+  const options = {
+    ...scenarios,
+    ...Object.fromEntries(
+      recovery.labs
+        .filter((l) => l.evidence && (review || l === linked))
+        .map((l) => ['lab:' + l.key, 'Lab · ' + labOptions[l.key]]),
+    ),
+  };
+  function resetView() {
+    setKind('');
+    setTarget('');
     setDetail('');
+  }
+  const selected = demo.resources.find((r) => r.id === detail);
+  function go(next: string, type = '', id = '') {
+    if (inLab && lab.evidence && next !== 'Recovery Lab')
+      setKey('lab:' + labKey);
+    if (next === 'Recovery Lab' && !inLab)
+      setLabKey(
+        linked?.key ??
+          (page === 'Recovery Plan' ? (equivalents[key] ?? key) : 'multi'),
+      );
+    setTarget(id);
+    setPage(next);
+    setDetail(next === 'Resources' ? id : '');
     setKind(type);
     setMobile(false);
     requestAnimationFrame(() => {
-      title.current?.focus({ preventScroll: true });
-      window.scrollTo(0, 0);
+      if (id && next === 'Recovery Plan') {
+        document.getElementById('step-' + id)?.focus();
+      } else if (!id || next !== 'Resources') {
+        title.current?.focus({ preventScroll: true });
+        window.scrollTo(0, 0);
+      }
     });
   }
   const nav = (
@@ -209,21 +258,47 @@ function Workspace({ data }: { data: Demo[] }) {
               <span>Scenario</span>
               <Select
                 label="Scenario"
-                value={key}
-                options={scenarios}
+                value={inLab ? labKey : key}
+                options={inLab ? labOptions : options}
                 onChange={(value) => {
-                  setKey(value);
-                  setKind('');
-                  setDetail('');
+                  if (inLab) setLabKey(value);
+                  else setKey(value);
+                  resetView();
                 }}
               />
             </div>
           </div>
           <div className="sr-only" role="status">
-            {scenarios[key]} {demo.status}
+            {inLab ? labOptions[labKey] : options[key] + ' ' + demo.status}
           </div>
-          <div className="content" key={key + page}>
-            {page === 'Overview' ? (
+          <div className="content" key={(inLab ? labKey : key) + page}>
+            {inLab ? (
+              <Suspense
+                fallback={<p role="status">Loading synthetic timeline…</p>}
+              >
+                <RecoveryLab
+                  data={recovery}
+                  lab={lab}
+                  go={go}
+                  guide={() => setLabKey('multi')}
+                />
+              </Suspense>
+            ) : page === 'Compare' ? (
+              <Comparison
+                data={recovery}
+                pair={pair}
+                open={setDetail}
+                go={go}
+              />
+            ) : page === 'Recovery Plan' ? (
+              <Plan
+                data={recovery}
+                pair={pair}
+                target={target}
+                go={go}
+                story={labOptions[linked?.key ?? equivalents[key] ?? key]!}
+              />
+            ) : page === 'Overview' ? (
               <Overview demo={demo} go={go} open={setDetail} />
             ) : page === 'Resources' ? (
               <Resources
@@ -235,7 +310,7 @@ function Workspace({ data }: { data: Demo[] }) {
               <About />
             ) : (
               <Suspense fallback={<p>Loading dependency graph…</p>}>
-                <Graph rows={demo.resources} />
+                <Graph rows={demo.resources} initial={target} />
               </Suspense>
             )}
           </div>
@@ -243,7 +318,24 @@ function Workspace({ data }: { data: Demo[] }) {
       </div>
       {selected && (
         <Drawer label="Resource details" close={() => setDetail('')}>
-          <Details r={selected} select={setDetail} />
+          <Details
+            r={selected}
+            select={setDetail}
+            downstream={[...related(demo.resources, selected.id).downstream]}
+          />
+          {review && (
+            <div className="actions">
+              <button onClick={() => go('Resources', '', selected.id)}>
+                View resource
+              </button>
+              <button onClick={() => go('Dependency Graph', '', selected.id)}>
+                View graph
+              </button>
+              <button onClick={() => go('Recovery Plan', '', selected.id)}>
+                View plan
+              </button>
+            </div>
+          )}
         </Drawer>
       )}
       {mobile && (
@@ -279,9 +371,10 @@ function Unavailable() {
 }
 export function App() {
   const data = load();
-  return data ? (
+  const recovery = loadRecovery();
+  return data && recovery ? (
     <Boundary>
-      <Workspace data={data} />
+      <Workspace data={data} recovery={recovery} />
     </Boundary>
   ) : (
     <Unavailable />
