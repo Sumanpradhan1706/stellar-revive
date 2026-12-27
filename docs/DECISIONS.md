@@ -146,3 +146,7 @@ Keep [private RPC simulation](SOROBAN_RPC_INTEROPERABILITY.md) in an independent
 Adopt the bounded resource selection rule from R3 for [new preparations](DEPLOYMENT_PREPARATION.md#sr-006d-r5). Native recording underestimated instructions for both operations on both protocols. Private RPC upload estimates also changed price. Discovery supplies the exact authorization tree. The first enforcement supplies final limits. A second enforcement on the independently reconstructed body must agree exactly. Preserve all semantic checks and reject drift at signed preview. Store a distinct version so historical bytes retain their original meaning. The prototype stays test-only.
 
 This decision covers local preparation and verification. Both production dispatch blocks remain mandatory. R4C-2 genuine private application remains deferred. No admission, accounting or deployment conclusion follows.
+
+## SR-010D/E/F
+
+Retain the original Market pin and use a separate commitment for comparison and lifecycle data. Require full ordered JSON equality against a generated reference. Keep intentionally rejected evidence separate from a corrupt bundle. Share the synthetic runner and leave the Core cursor, strict policy and checkpoint validation unchanged. Only the final inspection supplies post-state evidence in the viewer. The timeline does not interpolate observations.

@@ -136,9 +136,11 @@ export function Drawer({
 export function Details({
   r,
   select,
+  downstream,
 }: {
   r: Resource;
   select: (id: string) => void;
+  downstream?: string[];
 }) {
   const links = (ids: string[]) =>
     ids.length
@@ -169,6 +171,14 @@ export function Details({
           Finding: words(r.reason),
           Prerequisites: links(r.dependencies),
           'Blocked by': links(r.blockedBy),
+          ...(downstream
+            ? {
+                Downstream: links(downstream),
+                'Prior TTL expired': r.previousTTLExpired
+                  ? 'Yes'
+                  : 'Not indicated',
+              }
+            : {}),
         }).map(([key, value]) => (
           <div key={key}>
             <dt>{key}</dt>

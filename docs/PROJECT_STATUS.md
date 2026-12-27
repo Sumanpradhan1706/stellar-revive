@@ -1,6 +1,8 @@
 # Project status
 
-SR-010A/B/C introduces the [visual recovery dashboard](DASHBOARD.md) locally for review. PR #12 merged SR-009 at `4db349a`. All five PR jobs and five main jobs passed. These results cover the baseline. Live recovery remains deferred.
+SR-010D/E/F extends the [visual recovery dashboard](DASHBOARD.md) locally with comparison, advisory plans and synthetic playback. PR #13 merged SR-010A/B/C at `455fe29`. All five PR jobs and five main jobs passed for that baseline. Hosted qualification of the extension is deferred.
+
+SR-010A/B/C introduced the dashboard. PR #12 merged SR-009 at `4db349a`. All five PR jobs and five main jobs passed. These results cover the baseline. Live recovery remains deferred.
 
 SR-009A/B/C/D added [offline recovery verification and synthetic simulation](RECOVERY_LIFECYCLE.md). PR #11 merged SR-008 at `c5f52b2`. Five PR jobs and five main push jobs passed. Live recovery remains deferred.
 

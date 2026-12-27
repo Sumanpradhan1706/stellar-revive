@@ -86,3 +86,7 @@ The isolated Cargo workspace owns the [payment contract](SOROBAN_CONTRACTS.md). 
 The [isolated host probes](SOROBAN_HOST_INTEROPERABILITY.md) use a separate test-only Cargo workspace. Rust emits host XDR and TTL evidence. Test code checks the conversion into controlled simulation replies and drives the existing CLI. Production imports neither the runner nor the bridge.
 
 The [R4A/B harness](SOROBAN_RPC_INTEROPERABILITY.md) runs outside all production workspaces. A Node coordinator invokes a loopback client inside one isolated container per protocol. Its unsigned XDR comparisons are independent of both the released Testnet validator and R3 host gate. No transaction sender is connected.
+
+## Visual recovery lifecycle
+
+The Node generator shares the [SR-009 runner](../examples/recovery-lifecycle/scenarios.mjs) with the CLI example. It projects strict assessments, ordered prerequisites and final objective evidence into an indexed pool of public rows. Compare and Recovery Plan also support the original Market pairs. The [Lab](DASHBOARD.md) is a lazy React view of transition history. It does not operate on the synthetic world directly. The scenario and page key bound the lifetime of playback timers.

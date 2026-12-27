@@ -47,7 +47,7 @@ export const statuses = [
 ];
 // This viewer has one fixed corpus. Match every JSON field and ordered
 // planner list against the reviewed Core output, without interpreting policy.
-function matches(actual: unknown, expected: unknown): boolean {
+export function matches(actual: unknown, expected: unknown): boolean {
   if (expected === null || typeof expected !== 'object')
     return Object.is(actual, expected);
   if (

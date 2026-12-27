@@ -1,3 +1,4 @@
+import { project } from './project.mjs';
 import { createHash } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { URL } from 'node:url';
@@ -55,4 +56,21 @@ await writeFile(new URL('./.generated/market.json', import.meta.url), bytes);
 await writeFile(
   new URL('./.generated/reference.json', import.meta.url),
   JSON.stringify({ canonical }) + '\n',
+);
+const recovery = JSON.stringify(await project(baseline, capture, demos));
+const documentBytes = recovery + '\n';
+if (
+  createHash('sha256').update(documentBytes).digest('hex') !==
+  'a67beb7a011850de078a741af2e122923180512c630624fe818e05eb93c98f2e'
+)
+  throw Error(
+    'Recovery projection changed. Review lifecycle and comparison evidence.',
+  );
+await writeFile(
+  new URL('./.generated/recovery.json', import.meta.url),
+  documentBytes,
+);
+await writeFile(
+  new URL('./.generated/recovery-reference.json', import.meta.url),
+  JSON.stringify({ canonical: recovery }) + '\n',
 );

@@ -51,3 +51,7 @@ Only inspect artifacts from trusted local directories. See [path and verificatio
 [Deployment preview](docs/DEPLOYMENT_EXECUTION.md) reads the shared source history and sends only the unsigned body for enforced simulation. The live sender is disabled in source. Keep every cooperating process on a v4-capable build in the same trusted workspace. A missing response or expired signature cannot release a source. Preserve the historical Admin claim. Reconciliation may append a local terminal decision after validating trusted Testnet evidence. Keep journal snapshots private even though they exclude signatures.
 
 Run the [isolated host probes](docs/SOROBAN_HOST_INTEROPERABILITY.md) only with disposable state. The evidence selector exists solely in tests. No host report may change signed resources, authorize dispatch or close an attempt. Keep Application Control enabled. The production coordinator has no dispatch callback and the deployment socket always throws.
+
+## Recovery Lab
+
+Playback changes the visible stage only. Neither control labels nor successful objectives confer authorization. Trust the reviewed build chain and synthetic fixtures only. Never substitute owner checkpoints. Recheck historical submissions, identity, authorizations and reservations independently. The browser has no adapter, upload or transaction port.
