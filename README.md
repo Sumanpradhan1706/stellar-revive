@@ -1,5 +1,7 @@
 # StellarRevive
 
+Explore the [local website and onboarding guide](docs/WEBSITE.md). After frozen installation, `pnpm web` opens access to the public-facing tour and the actual synthetic dashboard on loopback. No wallet or blockchain connection is needed.
+
 Open the [visual recovery dashboard](docs/DASHBOARD.md) to explore synthetic Testnet resources, compare observations and trace dependency blockers. Open Recovery Plan for advisory steps or try the guided multi-resource example in Recovery Lab. Playback uses recorded synthetic evidence and performs no transactions. After a workspace build, run `node node_modules/pnpm/bin/pnpm.cjs --filter @stellar-revive/dashboard dev`.
 
 Try the [offline recovery lifecycle](docs/RECOVERY_LIFECYCLE.md) after building with `node examples/recovery-lifecycle/demo.mjs multi`. Use `recover-verify` to compare baseline, disrupted and final checkpoints without executing actions.

@@ -50,7 +50,7 @@ function About() {
   return (
     <article className="surface about">
       <div className="item">
-        <img width="44" height="44" src="/mark.svg" alt="" />
+        <img width="44" height="44" src="./mark.svg" alt="" />
         <h2>StellarRevive</h2>
       </div>
       <p>
@@ -119,9 +119,16 @@ function Notice() {
 }
 function Workspace({ data, recovery }: { data: Demo[]; recovery: Projection }) {
   const [target, setTarget] = useState('');
-  const [labKey, setLabKey] = useState('multi');
-  const [key, setKey] = useState('healthy'),
-    [page, setPage] = useState('Overview'),
+  const entry = new URLSearchParams(window.location.search);
+  const [labKey, setLabKey] = useState(
+    recovery.labs.find((l) => l.key === entry.get('lab'))?.key ?? 'multi',
+  );
+  const [key, setKey] = useState(
+      data.find((d) => d.key === entry.get('market'))?.key ?? 'healthy',
+    ),
+    [page, setPage] = useState<string>(
+      pages.find(([name]) => name === entry.get('view'))?.[0] ?? 'Overview',
+    ),
     [kind, setKind] = useState(''),
     [collapsed, setCollapsed] = useState(false),
     [mobile, setMobile] = useState(false),
@@ -196,7 +203,7 @@ function Workspace({ data, recovery }: { data: Demo[]; recovery: Projection }) {
       </a>
       <aside>
         <div className="brand">
-          <img src="/mark.svg" alt="" width="34" height="34" />
+          <img src="./mark.svg" alt="" width="34" height="34" />
           <span>StellarRevive</span>
         </div>
         <div className="eyebrow">Workspace</div>

@@ -1,5 +1,7 @@
 # Architecture
 
+The [SR-011 website](WEBSITE.md) is a distinct HTML entry in the dashboard workspace. It shares the validated Market reader and uses an opt-in same-origin dashboard frame. The public entry has no recovery engine or backend.
+
 ## SR-010 visual boundary
 
 [apps/dashboard](DASHBOARD.md) is a private workspace. A Node build step obtains public summaries from Core and synthetic readers. React renders bundled data with local interaction state. Browser modules never import Core, CLI or the Stellar adapter.

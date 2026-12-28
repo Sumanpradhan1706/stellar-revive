@@ -1,5 +1,7 @@
 # Security
 
+The [website](docs/WEBSITE.md) serves fixed synthetic evidence. Preview framing is same-origin and opt-in. External GitHub links require user navigation. Copy buttons write only visible, fixed command text on request. Never submit secrets in issue reports.
+
 The [dashboard](docs/DASHBOARD.md) is a loopback-only synthetic viewer. Do not expose development servers, replace fixtures with owner files or treat a green summary as permission to write. No browser wallet, upload, transport or transaction capability is provided.
 
 `recover-verify` reads three protected public checkpoints offline. Validate provenance separately. Session IDs and synthetic successes grant no authority. The [simulation](docs/RECOVERY_LIFECYCLE.md) uses fixed in-memory fixtures only.

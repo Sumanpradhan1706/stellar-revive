@@ -9,6 +9,10 @@
     "node": ">=24 <25"
   },
   "scripts": {
+    "web": "pnpm --filter @stellar-revive/dashboard web",
+    "web:preview": "pnpm --filter @stellar-revive/dashboard web:preview",
+    "web:build": "pnpm --filter @stellar-revive/dashboard build",
+    "web:test": "pnpm --filter @stellar-revive/dashboard test",
     "build": "pnpm -r build",
     "typecheck": "pnpm build && tsc --noEmit -p tsconfig.tests.json",
     "lint": "eslint .",
