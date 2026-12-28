@@ -17,6 +17,7 @@ The target is a functional MVP over 14 days, followed by at least two years of g
 13. SR-009A/B/C/D covers [synthetic recovery and offline verification](docs/RECOVERY_LIFECYCLE.md). Live qualification remains deferred.
 14. SR-010A/B/C adds a [local visual dashboard](docs/DASHBOARD.md) for synthetic environment summaries, resource inspection and dependency exploration.
 15. SR-010D/E/F adds offline comparison, advisory plans and a guided synthetic recovery lab. Live integration remains outside this milestone.
-16. Longer term goals include optional deployment attestations and additional chain adapters.
+16. SR-011A/B/C/D provides the [local website and developer tour](docs/WEBSITE.md). Hosting requires separate review.
+17. Longer term goals include optional deployment attestations and additional chain adapters.
 
 Mainnet and production deployment remain outside the current scope. Dates and future architecture require owner review.

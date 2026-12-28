@@ -1,5 +1,7 @@
 # StellarRevive visual recovery dashboard
 
+The [developer website](WEBSITE.md) links to this same dashboard. Optional view, market and lab query values select existing entries by exact name. The standalone dashboard remains available at the build root.
+
 Inspect the Market demonstration offline. No wallet, owner files or running Testnet services are required. The interface is an independent StellarRevive project. It does not represent an official Stellar service.
 
 ## Run locally

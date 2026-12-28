@@ -5,6 +5,8 @@
   "type": "module",
   "license": "Apache-2.0",
   "scripts": {
+    "web": "pnpm fixtures && vite --mode website",
+    "web:preview": "vite preview --mode website",
     "fixtures": "pnpm --filter @stellar-revive/core --filter @stellar-revive/stellar-adapter run build && node generate.mjs",
     "build": "pnpm fixtures && tsc --noEmit && vite build && node notices.mjs",
     "dev": "pnpm fixtures && vite --host 127.0.0.1",

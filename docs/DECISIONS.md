@@ -1,5 +1,9 @@
 # Decisions
 
+## SR-011 local public entry
+
+Keep separate page modules in one Vite build. Sharing the exact toolchain, font, mark and pinned Market model avoids a second importer and duplicate fixture generation. Relative assets, explicit index links and fragment navigation support static directory hosting without a rewrite service. See [website routing](WEBSITE.md).
+
 ## SR-010 stage 1
 
 Use [Vite and React](DASHBOARD.md) for this static viewer. A server framework is unnecessary. Keep the authoritative planner, checkpoint registration and recovery decisions in Node. Project validated synthetic fixtures at build time to avoid browser filesystem or crypto polyfills. No active workflow change.

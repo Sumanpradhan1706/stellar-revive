@@ -1,5 +1,7 @@
 # Offline verification
 
+For the [website](WEBSITE.md), run `pnpm web:test`, `pnpm web:build` and `pnpm web:preview`. Check the four primary destinations, hash navigation, clipboard denial and mobile focus. Confirm no remote application traffic and verify that the dashboard loads only on request. Check both projection pins. Automated samples cannot certify accessibility.
+
 ## SR-010 dashboard
 
 Follow [the dashboard verification steps](DASHBOARD.md#verification) for parity, interaction and browser checks. The synthetic viewer adds no live qualification.

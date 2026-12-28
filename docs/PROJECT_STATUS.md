@@ -1,6 +1,8 @@
 # Project status
 
-SR-010D/E/F extends the [visual recovery dashboard](DASHBOARD.md) locally with comparison, advisory plans and synthetic playback. PR #13 merged SR-010A/B/C at `455fe29`. All five PR jobs and five main jobs passed for that baseline. Hosted qualification of the extension is deferred.
+PR #14 merged SR-010D/E/F at `33aed1b` with five successful PR jobs and five successful merged-main jobs. The [SR-011 website](WEBSITE.md) is a local development proposal pending review. No public deployment is claimed.
+
+SR-010D/E/F extends the [visual recovery dashboard](DASHBOARD.md) with comparison, advisory plans and synthetic playback. PR #13 merged SR-010A/B/C at `455fe29`. All five PR jobs and five main jobs passed for that baseline. The later PR #14 checks cover the extension.
 
 SR-010A/B/C introduced the dashboard. PR #12 merged SR-009 at `4db349a`. All five PR jobs and five main jobs passed. These results cover the baseline. Live recovery remains deferred.
 
