@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { Market } from './Market';
 import { Docs, Start, repo } from './Guides';
+import { demo } from '../entries';
 
 const routes = [
   'Home',
@@ -27,7 +28,6 @@ const routes = [
   'Getting started',
 ] as const;
 const slugs = ['home', 'how', 'docs', 'start'];
-const demo = '../index.html';
 const stages = [
   [
     Braces,
@@ -151,10 +151,7 @@ function Walkthrough() {
       <section className="end">
         <Orbit />
         <h2>Try the full recovery loop.</h2>
-        <a
-          className="primary"
-          href="../index.html?view=Recovery%20Lab&lab=multi"
-        >
+        <a className="primary" href={demo + '?view=Recovery%20Lab&lab=multi'}>
           Open Recovery Lab
           <ArrowRight size={17} />
         </a>
@@ -331,7 +328,7 @@ export function Site() {
           <div>
             <b>Product</b>
             <a href={demo}>Dashboard</a>
-            <a href="../index.html?view=Recovery%20Lab">Recovery Lab</a>
+            <a href={demo + '?view=Recovery%20Lab'}>Recovery Lab</a>
             <a href="#start">Getting started</a>
           </div>
           <div>

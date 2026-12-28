@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { demo } from '../entries';
 import { Copy, ArrowUpRight, ArrowRight } from 'lucide-react';
 export const repo = 'https://github.com/Sumanpradhan1706/stellar-revive';
 const guides = [
@@ -193,9 +194,7 @@ export function Start() {
         {paths.map(([name, view, scenario, copy]) => (
           <a
             key={name}
-            href={
-              '../index.html?view=' + encodeURIComponent(view) + '&' + scenario
-            }
+            href={demo + '?view=' + encodeURIComponent(view) + '&' + scenario}
           >
             <b>{name}</b>
             <span>{copy}</span>

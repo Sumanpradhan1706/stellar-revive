@@ -38,3 +38,7 @@ Keep the entire `apps/dashboard/dist` directory together. Serve its contents ove
 Repository and documentation links require explicit navigation and a connection to GitHub. See [security](../SECURITY.md) and the [dashboard trust model](DASHBOARD.md). No analytics, wallets, uploads, owner files, RPC or live actions are used. A trusted build remains essential. A checksum cannot prove observation provenance. An unavailable projection requires rebuilding with the reviewed dependencies and investigating any digest mismatch.
 
 The existing project mark and new diagram layout use the repository Apache-2.0 license. Local Inter Latin variable uses the SIL Open Font License. Lucide icons, React and dashboard dependencies retain their respective notices in the combined build's `licenses.md`. No extra dependencies, CDN fonts or third-party illustrations are needed.
+
+## Static website release
+
+For the separate origin-root distribution use [Pages preparation](DEPLOYMENT.md). This mode serves the site at `/` and the dashboard at `/dashboard/`. It leaves the relative development and nested-prefix layout above intact.

@@ -10,6 +10,7 @@ import {
   ArrowUpRight,
 } from 'lucide-react';
 import { load, status, edges } from '../model';
+import { demo as dashboard } from '../entries';
 
 const scenes = [
   ['healthy', 'Healthy', 'Six resources agree with the baseline.'],
@@ -121,7 +122,7 @@ export function Market() {
         <span aria-live="polite">{caption}</span>
         <a
           aria-label="Inspect this comparison"
-          href={'../index.html?view=Compare&market=' + key}
+          href={dashboard + '?view=Compare&market=' + key}
         >
           <ArrowUpRight size={18} />
         </a>

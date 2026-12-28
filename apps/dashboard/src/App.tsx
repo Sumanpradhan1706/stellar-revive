@@ -1,3 +1,4 @@
+import { mark } from './entries';
 import {
   Component,
   lazy,
@@ -50,7 +51,7 @@ function About() {
   return (
     <article className="surface about">
       <div className="item">
-        <img width="44" height="44" src="./mark.svg" alt="" />
+        <img width="44" height="44" src={mark} alt="" />
         <h2>StellarRevive</h2>
       </div>
       <p>
@@ -203,7 +204,7 @@ function Workspace({ data, recovery }: { data: Demo[]; recovery: Projection }) {
       </a>
       <aside>
         <div className="brand">
-          <img src="./mark.svg" alt="" width="34" height="34" />
+          <img src={mark} alt="" width="34" height="34" />
           <span>StellarRevive</span>
         </div>
         <div className="eyebrow">Workspace</div>

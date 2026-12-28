@@ -9,6 +9,8 @@
     "node": ">=24 <25"
   },
   "scripts": {
+    "pages:build": "pnpm --filter @stellar-revive/dashboard pages:build",
+    "pages:preview": "pnpm --filter @stellar-revive/dashboard pages:preview",
     "web": "pnpm --filter @stellar-revive/dashboard web",
     "web:preview": "pnpm --filter @stellar-revive/dashboard web:preview",
     "web:build": "pnpm --filter @stellar-revive/dashboard build",

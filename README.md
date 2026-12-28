@@ -115,3 +115,7 @@ See the [blueprint reference](docs/BLUEPRINT_REFERENCE.md) for optional collecti
 5. The adjacent `*.test.ts` files show accepted inputs and failure behavior.
 
 See [project status](docs/PROJECT_STATUS.md), [architecture](docs/ARCHITECTURE.md), [decisions](docs/DECISIONS.md), [contributing](CONTRIBUTING.md), and [security](SECURITY.md). No release has been published.
+
+## Static website release
+
+For a local root-hosted preview, run `pnpm pages:build` and `pnpm pages:preview`. See the [static release guide](docs/DEPLOYMENT.md) before considering publication.
