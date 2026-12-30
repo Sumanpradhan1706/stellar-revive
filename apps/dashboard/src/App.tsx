@@ -3,6 +3,7 @@ import {
   Component,
   lazy,
   Suspense,
+  useEffect,
   useRef,
   useState,
   type ReactNode,
@@ -118,25 +119,94 @@ function Notice() {
     </div>
   );
 }
+type Route = { page: string; scenario: string };
+function readRoute(data: Demo[], recovery: Projection): Route | null {
+  const params = new URLSearchParams(window.location.search);
+  if (['view', 'market', 'lab'].some((name) => params.getAll(name).length > 1))
+    return null;
+  const page = params.get('view') ?? 'Overview';
+  if (!pages.some(([name]) => name === page)) return null;
+  const market = params.get('market'),
+    lab = params.get('lab');
+  if (page === 'Recovery Lab') {
+    // The original website tour links to the default Lab with market=healthy.
+    if (market !== null && !(market === 'healthy' && lab === null)) return null;
+    const scenario = lab ?? 'multi';
+    return recovery.labs.some((l) => l.key === scenario)
+      ? { page, scenario }
+      : null;
+  }
+  if (lab !== null) return null;
+  const scenario = market ?? 'healthy';
+  const valid =
+    data.some((d) => d.key === scenario) ||
+    recovery.labs.some((l) => l.evidence && 'lab:' + l.key === scenario);
+  return valid ? { page, scenario } : null;
+}
 function Workspace({ data, recovery }: { data: Demo[]; recovery: Projection }) {
   const [target, setTarget] = useState('');
-  const entry = new URLSearchParams(window.location.search);
-  const [labKey, setLabKey] = useState(
-    recovery.labs.find((l) => l.key === entry.get('lab'))?.key ?? 'multi',
-  );
-  const [key, setKey] = useState(
-      data.find((d) => d.key === entry.get('market'))?.key ?? 'healthy',
-    ),
-    [page, setPage] = useState<string>(
-      pages.find(([name]) => name === entry.get('view'))?.[0] ?? 'Overview',
-    ),
-    [kind, setKind] = useState(''),
+  const [route, setRoute] = useState(() => readRoute(data, recovery));
+  const [kind, setKind] = useState(''),
     [collapsed, setCollapsed] = useState(false),
     [mobile, setMobile] = useState(false),
     [detail, setDetail] = useState('');
   const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    function restore() {
+      setRoute(readRoute(data, recovery));
+      resetView();
+      setMobile(false);
+      requestAnimationFrame(() =>
+        title.current?.focus({ preventScroll: true }),
+      );
+    }
+    window.addEventListener('popstate', restore);
+    return () => window.removeEventListener('popstate', restore);
+  }, [data, recovery]);
+  function navigate(page: string, scenario: string) {
+    if (route?.page === page && route.scenario === scenario) return;
+    const url = new URL(window.location.href);
+    const lab = page === 'Recovery Lab';
+    url.searchParams.set('view', page);
+    url.searchParams.delete(lab ? 'market' : 'lab');
+    url.searchParams.set(lab ? 'lab' : 'market', scenario);
+    if (route) window.history.pushState(null, '', url);
+    else window.history.replaceState(null, '', url);
+    setRoute({ page, scenario });
+    resetView();
+  }
+  if (!route)
+    return (
+      <main id="main" className="content">
+        <article className="surface about">
+          <h1 ref={title} tabIndex={-1}>
+            Scenario unavailable
+          </h1>
+          <p role="alert">
+            This demo scenario is unavailable. Choose a valid scenario to
+            continue.
+          </p>
+          <p>Offline synthetic Testnet demo</p>
+          <Notice />
+          <div className="actions">
+            <button
+              className="primary"
+              onClick={() => {
+                navigate('Overview', 'healthy');
+                requestAnimationFrame(() => title.current?.focus());
+              }}
+            >
+              Open default demonstration
+            </button>
+          </div>
+        </article>
+      </main>
+    );
+  const { page, scenario } = route;
   const inLab = page === 'Recovery Lab',
     review = page === 'Compare' || page === 'Recovery Plan';
+  const labKey = inLab ? scenario : 'multi',
+    key = inLab ? 'healthy' : scenario;
   const lab = recovery.labs.find((l) => l.key === labKey)!;
   const linked = recovery.labs.find((l) => 'lab:' + l.key === key);
   const pair =
@@ -159,15 +229,15 @@ function Workspace({ data, recovery }: { data: Demo[]; recovery: Projection }) {
   }
   const selected = demo.resources.find((r) => r.id === detail);
   function go(next: string, type = '', id = '') {
-    if (inLab && lab.evidence && next !== 'Recovery Lab')
-      setKey('lab:' + labKey);
+    let selection = scenario;
+    if (inLab && next !== 'Recovery Lab')
+      selection = lab.evidence ? 'lab:' + labKey : 'healthy';
     if (next === 'Recovery Lab' && !inLab)
-      setLabKey(
+      selection =
         linked?.key ??
-          (page === 'Recovery Plan' ? (equivalents[key] ?? key) : 'multi'),
-      );
+        (page === 'Recovery Plan' ? (equivalents[key] ?? key) : 'multi');
+    navigate(next, selection);
     setTarget(id);
-    setPage(next);
     setDetail(next === 'Resources' ? id : '');
     setKind(type);
     setMobile(false);
@@ -266,13 +336,9 @@ function Workspace({ data, recovery }: { data: Demo[]; recovery: Projection }) {
               <span>Scenario</span>
               <Select
                 label="Scenario"
-                value={inLab ? labKey : key}
+                value={scenario}
                 options={inLab ? labOptions : options}
-                onChange={(value) => {
-                  if (inLab) setLabKey(value);
-                  else setKey(value);
-                  resetView();
-                }}
+                onChange={(value) => navigate(page, value)}
               />
             </div>
           </div>
@@ -288,7 +354,7 @@ function Workspace({ data, recovery }: { data: Demo[]; recovery: Projection }) {
                   data={recovery}
                   lab={lab}
                   go={go}
-                  guide={() => setLabKey('multi')}
+                  guide={() => navigate(page, 'multi')}
                 />
               </Suspense>
             ) : page === 'Compare' ? (
