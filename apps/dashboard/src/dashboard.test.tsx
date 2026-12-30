@@ -15,6 +15,7 @@ const click = (name: string) => fireEvent.click(button(name));
 const select = (name: string, value: string) =>
   fireEvent.change(screen.getByLabelText(name), { target: { value } });
 beforeEach(() => {
+  window.history.replaceState(null, '', '/');
   vi.stubGlobal(
     'fetch',
     vi.fn(() => {

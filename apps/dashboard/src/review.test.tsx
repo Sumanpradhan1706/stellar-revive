@@ -32,6 +32,7 @@ const fetchGuard = vi.fn(() => {
   throw Error('online');
 });
 beforeEach(() => {
+  window.history.replaceState(null, '', '/');
   vi.stubGlobal('fetch', fetchGuard);
   vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
   HTMLDialogElement.prototype.showModal = function () {

@@ -2,6 +2,14 @@
 
 The [developer website](WEBSITE.md) links to this same dashboard. Optional view, market and lab query values select existing entries by exact name. The standalone dashboard remains available at the build root.
 
+### Sharing a view
+
+Copy the address after choosing a view or scenario. For example, open `/dashboard/?view=Compare&market=missing-holder` or `/dashboard/?view=Recovery%20Lab&lab=false-success` on the Pages preview. Use the same query on the standalone or nested `index.html`. Back, Forward and reload restore the view and scenario. Filters, open drawers and playback progress are temporary. Opening a Lab link never starts playback.
+
+- Omit `view` for Overview. Market views default to Healthy. Recovery Lab uses `lab` and defaults to Multi. The original embedded tour's `view=Recovery%20Lab&market=healthy` remains a shorthand for that default.
+- Entering the Lab from a Market plan opens its related example as described below. Other Market pages start the guided Multi example. Leaving the Lab carries its disrupted comparison as `market=lab:<id>` wherever a pair exists. Returning opens that exact Lab. The tampered case has no comparison, so navigating away starts a separate default Market demo.
+- Empty, repeated, unknown or incompatible selections show **Scenario unavailable**. Choose **Open default demonstration** to replace the invalid link with Healthy Overview. Corrupt generated data still shows **Demo unavailable**. Only share public demo parameters. Unrelated query parameters and the fragment are retained.
+
 Inspect the Market demonstration offline. No wallet, owner files or running Testnet services are required. The interface is an independent StellarRevive project. It does not represent an official Stellar service.
 
 ## Run locally
