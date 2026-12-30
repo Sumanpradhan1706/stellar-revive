@@ -57,3 +57,7 @@ Run the [isolated host probes](docs/SOROBAN_HOST_INTEROPERABILITY.md) only with 
 ## Recovery Lab
 
 Playback changes the visible stage only. Neither control labels nor successful objectives confer authorization. Trust the reviewed build chain and synthetic fixtures only. Never substitute owner checkpoints. Recheck historical submissions, identity, authorizations and reservations independently. The browser has no adapter, upload or transaction port.
+
+## Static website release
+
+The [static release policy](docs/DEPLOYMENT.md) restricts the distribution to reviewed browser files. Keep the dashboard and website on one trusted origin. Never publish the workspace, generated evidence or private runtime directories.

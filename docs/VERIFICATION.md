@@ -502,3 +502,7 @@ Run `node --test tools/soroban-core-interop/checks.mjs` to verify [template inte
 ## SR-010D/E/F local checks
 
 Use [the dashboard guide](DASHBOARD.md). Run clean frozen installation, lint, format:check, typecheck, test and build in workflow order, then standalone checks separately. Avoid overlapping full suites and browser captures. Verify multi has six met objectives with partial status, false-success fails fresh verification and tampered has no plan. PR #13 and merged-main checks qualify the prior version only.
+
+## Static website release
+
+Run `pnpm pages:build` independently in two clean installations and compare `.generated/pages-manifest.json` under the dashboard package. Use `pnpm pages:preview` for the [static route and header checklist](DEPLOYMENT.md). Local checks cannot qualify provider behavior.

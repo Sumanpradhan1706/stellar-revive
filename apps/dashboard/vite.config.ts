@@ -9,7 +9,8 @@ const start: Connect.NextHandleFunction = (req, res, next) => {
   } else next();
 };
 export default defineConfig(({ mode }) => ({
-  base: './',
+  base: mode === 'pages' ? '/' : './',
+  publicDir: mode === 'pages' ? false : 'public',
   envDir: false,
   plugins: [
     tailwindcss(),
@@ -35,6 +36,7 @@ export default defineConfig(({ mode }) => ({
   },
   preview: { host: '127.0.0.1' },
   build: {
+    outDir: mode === 'pages' ? 'pages/dist' : 'dist',
     rolldownOptions: {
       input: {
         dashboard: resolve(import.meta.dirname, 'index.html'),
